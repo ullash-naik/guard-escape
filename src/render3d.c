@@ -1262,6 +1262,20 @@ static void draw_guard(Guard *g, float t)
                chase ? (Color){ 255, 110, 100, 255 } : (Color){ 255, 225, 150, 255 });
 }
 
+typedef struct {
+    int useAltModel;
+    Color tint;
+} CharPreset;
+
+static const CharPreset CHAR_PRESETS[CHAR_PRESET_COUNT] = {
+    { 0, { 255, 255, 255, 255 } },
+    { 0, { 165, 235, 255, 255 } },
+    { 0, { 255, 180, 200, 255 } },
+    { 1, { 255, 255, 255, 255 } },
+    { 1, { 185, 225, 255, 255 } },
+    { 1, { 165, 175, 210, 255 } },
+};
+
 static void draw_player(float t)
 {
     Vector3 p = tile_world(G.playerDraw.x, G.playerDraw.y, 0.0f);
@@ -1270,14 +1284,19 @@ static void draw_player(float t)
         DrawCircle3D((Vector3){ p.x, 0.02f, p.z }, 0.42f + 0.03f * sinf(t * 3.0f), (Vector3){ 1, 0, 0 }, 90.0f,
                      Fade(C_ACCENT, 0.8f));
 
-    if (playerChar.ok) {
+    int idx = G.playerCharIdx;
+    if (idx < 0 || idx >= CHAR_PRESET_COUNT) idx = 0;
+    const CharPreset *cp = &CHAR_PRESETS[idx];
+    Character *ch = (cp->useAltModel && guardChar.ok) ? &guardChar : &playerChar;
+    ModelAnimation *pose = (cp->useAltModel && guardChar.ok) ? &guardPose : &playerPose;
+
+    if (ch->ok) {
         lit_material(&litPlain, 0.2f, 0.0f, 0.0f);
         float f = G.playerAnim * 60.0f;
         /* idle <-> run cross-fade: no snapping when you start or stop */
-        draw_human_blend(&playerChar, &playerPose, &playerChar.idle, f, &playerChar.run, f, G.playerRunBlend, p, G.yaw,
-                         WHITE);
+        draw_human_blend(ch, pose, &ch->idle, f, &ch->run, f, G.playerRunBlend, p, G.yaw, cp->tint);
     } else {
-        DrawSphere((Vector3){ p.x, 0.36f, p.z }, 0.27f, C_ACCENT);
+        DrawSphere((Vector3){ p.x, 0.36f, p.z }, 0.27f, cp->tint);
     }
 }
 

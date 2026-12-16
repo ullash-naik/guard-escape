@@ -1421,36 +1421,66 @@ static void draw_panel(int w, int h)
 /* ------------------------------------------------------------------ */
 /* Screens                                                             */
 /* ------------------------------------------------------------------ */
+static const char *CHAR_NAMES[CHAR_PRESET_COUNT] = {
+    "Michelle - Classic",
+    "Michelle - Cyber Neon",
+    "Michelle - Crimson",
+    "Operative - Tactical",
+    "Operative - Arctic",
+    "Operative - Nightfall"
+};
+static const char *CHAR_BLURBS[CHAR_PRESET_COUNT] = {
+    "Agile runner in signature street style",
+    "Electric cyan-violet cyber stealth look",
+    "Bold rose-crimson runner style",
+    "Armored tactical stealth specialist",
+    "Frost-blue spec-ops gear",
+    "Shadow-slate night infiltration look"
+};
+
 static void draw_menu(void)
 {
     render_menu_background();
     DrawRectangleGradientV(0, 0, SCREEN_W, SCREEN_H, Fade(C_BG, 0.35f), Fade(C_BG, 0.9f));
 
     int cx = SCREEN_W / 2;
-    text_center("GUARD ESCAPE", cx, 96, 80, C_ACCENT);
-    text_center("Sneak out. Grab the keys. Stun the guards. Don't get caught.", cx, 186, 22, C_TEXT);
+    text_center("GUARD ESCAPE", cx, 48, 72, C_ACCENT);
+    text_center("Sneak out. Grab the keys. Stun the guards. Don't get caught.", cx, 128, 20, C_TEXT);
 
     /* Difficulty chips */
-    text_center("DIFFICULTY   (LEFT / RIGHT  or  1 2 3)", cx, 236, 16, C_MUTED);
+    text_center("DIFFICULTY   (LEFT / RIGHT  or  1 2 3)", cx, 166, 15, C_MUTED);
     for (int i = 0; i < DIFF_COUNT; i++) {
-        Rectangle r = { cx - 240.0f + i * 164, 258, 152, 40 };
+        Rectangle r = { cx - 240.0f + i * 164, 186, 152, 38 };
         int sel = i == (int)G.difficulty;
         DrawRectangleRounded(r, 0.3f, 6, sel ? Fade(DIFFS[i].color, 0.92f) : Fade(C_HUD, 0.92f));
         DrawRectangleRoundedLinesEx(r, 0.3f, 6, 1.5f, Fade(DIFFS[i].color, sel ? 1.0f : 0.45f));
-        text_center(DIFFS[i].name, (int)(r.x + r.width / 2), (int)r.y + 11, 20, sel ? C_BG : DIFFS[i].color);
+        text_center(DIFFS[i].name, (int)(r.x + r.width / 2), (int)r.y + 10, 19, sel ? C_BG : DIFFS[i].color);
     }
-    text_center(DIFF.blurb, cx, 306, 16, C_TEXT);
+    text_center(DIFF.blurb, cx, 232, 15, C_TEXT);
 
     /* Map selector */
-    text_center("MAP   (UP / DOWN)", cx, 340, 16, C_MUTED);
-    Rectangle mr = { cx - 240.0f, 362, 480, 40 };
+    text_center("MAP   (UP / DOWN)", cx, 262, 15, C_MUTED);
+    Rectangle mr = { cx - 240.0f, 282, 480, 38 };
     DrawRectangleRounded(mr, 0.3f, 6, Fade(C_HUD, 0.92f));
     DrawRectangleRoundedLinesEx(mr, 0.3f, 6, 1.5f, Fade(C_ACCENT, 0.6f));
-    DrawText("<", (int)mr.x + 16, (int)mr.y + 9, 22, C_ACCENT);
-    DrawText(">", (int)(mr.x + mr.width) - 28, (int)mr.y + 9, 22, C_ACCENT);
-    text_center(TextFormat("%s   (%d/%d)", MAP_NAMES[G.mapChoice], G.mapChoice + 1, MAP_CHOICES), cx, (int)mr.y + 10,
-                20, C_TEXT);
-    text_center(MAP_BLURBS[G.mapChoice], cx, 410, 16, C_TEXT);
+    DrawText("<", (int)mr.x + 16, (int)mr.y + 8, 22, C_ACCENT);
+    DrawText(">", (int)(mr.x + mr.width) - 28, (int)mr.y + 8, 22, C_ACCENT);
+    text_center(TextFormat("%s   (%d/%d)", MAP_NAMES[G.mapChoice], G.mapChoice + 1, MAP_CHOICES), cx, (int)mr.y + 9,
+                19, C_TEXT);
+    text_center(MAP_BLURBS[G.mapChoice], cx, 328, 15, C_TEXT);
+
+    /* Character selector */
+    int cidx = G.playerCharIdx;
+    if (cidx < 0 || cidx >= CHAR_PRESET_COUNT) cidx = 0;
+    text_center("CHARACTER   (TAB  or  < / >)", cx, 358, 15, C_MUTED);
+    Rectangle cr = { cx - 240.0f, 378, 480, 38 };
+    DrawRectangleRounded(cr, 0.3f, 6, Fade(C_HUD, 0.92f));
+    DrawRectangleRoundedLinesEx(cr, 0.3f, 6, 1.5f, Fade(C_GOLD, 0.6f));
+    DrawText("<", (int)cr.x + 16, (int)cr.y + 8, 22, C_GOLD);
+    DrawText(">", (int)(cr.x + cr.width) - 28, (int)cr.y + 8, 22, C_GOLD);
+    text_center(TextFormat("%s   (%d/%d)", CHAR_NAMES[cidx], cidx + 1, CHAR_PRESET_COUNT), cx, (int)cr.y + 9,
+                19, C_TEXT);
+    text_center(CHAR_BLURBS[cidx], cx, 424, 15, C_TEXT);
 
     if (G.hasActiveGame) {
         const char *items[] = {
@@ -1465,10 +1495,10 @@ static void draw_menu(void)
         };
         int count = (int)(sizeof(items) / sizeof(items[0]));
         for (int i = 0; i < count; i++) {
-            Rectangle r = { cx - 220.0f, 442.0f + i * 42, 440, 36 };
+            Rectangle r = { cx - 220.0f, 452.0f + i * 40, 440, 34 };
             DrawRectangleRounded(r, 0.3f, 6, i == 0 ? Fade(C_ACCENT, 0.92f) : (i == 1 ? Fade((Color){ 32, 44, 72, 255 }, 0.92f) : Fade(C_HUD, 0.92f)));
             DrawRectangleRoundedLinesEx(r, 0.3f, 6, 1.5f, i == 0 ? C_ACCENT : (i == 1 ? Fade(C_GOLD, 0.65f) : Fade(C_ACCENT, 0.35f)));
-            text_center(items[i], cx, (int)r.y + 8, 19, i == 0 ? C_BG : (i == 1 ? C_GOLD : C_TEXT));
+            text_center(items[i], cx, (int)r.y + 8, 18, i == 0 ? C_BG : (i == 1 ? C_GOLD : C_TEXT));
         }
     } else {
         const char *items[] = {
@@ -1482,7 +1512,7 @@ static void draw_menu(void)
         };
         int count = (int)(sizeof(items) / sizeof(items[0]));
         for (int i = 0; i < count; i++) {
-            Rectangle r = { cx - 180.0f, 446.0f + i * 48, 360, 40 };
+            Rectangle r = { cx - 180.0f, 454.0f + i * 44, 360, 38 };
             DrawRectangleRounded(r, 0.3f, 6, i == 0 ? Fade(C_ACCENT, 0.92f) : Fade(C_HUD, 0.92f));
             if (i != 0)
                 DrawRectangleRoundedLinesEx(r, 0.3f, 6, 1.5f, Fade(C_ACCENT, 0.35f));
@@ -1901,7 +1931,7 @@ static void update_draw_frame(void)
         if (IsKeyPressed(KEY_THREE)) { audio_play_menu_click(); G.difficulty = DIFF_HARD; }
 
         for (int i = 0; i < DIFF_COUNT; i++) {
-            Rectangle dr = { cx - 240.0f + i * 164, 258, 152, 40 };
+            Rectangle dr = { cx - 240.0f + i * 164, 186, 152, 38 };
             if (ui_clicked(dr)) {
                 audio_play_menu_click();
                 G.difficulty = (Difficulty)i;
@@ -1910,8 +1940,8 @@ static void update_draw_frame(void)
 
         int up = IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W);
         int down = IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S);
-        Rectangle mrLeft = { cx - 240.0f, 362, 240, 40 };
-        Rectangle mrRight = { (float)cx, 362, 240, 40 };
+        Rectangle mrLeft = { cx - 240.0f, 282, 240, 38 };
+        Rectangle mrRight = { (float)cx, 282, 240, 38 };
         if (ui_clicked(mrLeft)) up = 1;
         if (ui_clicked(mrRight)) down = 1;
         if (up || down) {
@@ -1921,10 +1951,21 @@ static void update_draw_frame(void)
                 menu_new_maze();
         }
 
+        Rectangle crLeft = { cx - 240.0f, 378, 240, 38 };
+        Rectangle crRight = { (float)cx, 378, 240, 38 };
+        if (ui_clicked(crLeft)) {
+            audio_play_menu_click();
+            G.playerCharIdx = (G.playerCharIdx + CHAR_PRESET_COUNT - 1) % CHAR_PRESET_COUNT;
+        }
+        if (ui_clicked(crRight) || IsKeyPressed(KEY_TAB)) {
+            audio_play_menu_click();
+            G.playerCharIdx = (G.playerCharIdx + 1) % CHAR_PRESET_COUNT;
+        }
+
         if (G.hasActiveGame) {
             int clickIdx = -1;
             for (int i = 0; i < 6; i++) {
-                Rectangle r = { cx - 220.0f, 442.0f + i * 42, 440, 36 };
+                Rectangle r = { cx - 220.0f, 452.0f + i * 40, 440, 34 };
                 if (ui_clicked(r)) { clickIdx = i; break; }
             }
             if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_C) || IsKeyPressed(KEY_SPACE) || clickIdx == 0) {
@@ -1953,7 +1994,7 @@ static void update_draw_frame(void)
         } else {
             int clickIdx = -1;
             for (int i = 0; i < 5; i++) {
-                Rectangle r = { cx - 180.0f, 446.0f + i * 48, 360, 40 };
+                Rectangle r = { cx - 180.0f, 454.0f + i * 44, 360, 38 };
                 if (ui_clicked(r)) { clickIdx = i; break; }
             }
             if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_N) || clickIdx == 0) {

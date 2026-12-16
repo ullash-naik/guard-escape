@@ -104,6 +104,7 @@ typedef struct {
 extern const DiffConfig DIFFS[DIFF_COUNT];
 
 enum { MAP_RANDOM = 0, MAP_TOUR = MAZE_PRESET_COUNT + 1, MAP_CHOICES };
+#define CHAR_PRESET_COUNT 6
 
 typedef enum { CAM_THIRD_PERSON, CAM_CHASE, CAM_FIRST_PERSON, CAM_OVERVIEW, CAM_COUNT } CamMode;
 
@@ -194,10 +195,11 @@ typedef struct {
     int bfsPeakQueue;
     float bfsTimeUs;
 
-    /* Difficulty & Map Mode */
+    /* Difficulty, Map & Character Mode */
     Difficulty difficulty;
     int mapChoice;               /* menu selection: MAP_RANDOM, 1..MAZE_PRESET_COUNT, MAP_TOUR */
     int mapId;                   /* map used by current level */
+    int playerCharIdx;           /* 0..CHAR_PRESET_COUNT-1 */
 
     /* Weapons & Pickups */
     Dart dart;
