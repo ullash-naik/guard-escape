@@ -30,7 +30,11 @@
 #define CHAR_HEIGHT 1.12f   /* world units (1 tile = ~2 m, so ~1.75 m person) */
 #define MAX_LAMPS   16
 #define MAX_PROPS   480
+#ifdef PLATFORM_WEB
+#define SSAA        1.0f
+#else
 #define SSAA        1.5f
+#endif
 
 /* ------------------------------------------------------------------ */
 /* Shaders                                                             */
@@ -71,7 +75,7 @@ static const char *FS_BODY =
     "uniform vec3 fogColor; uniform float fogDensity;\n"
     "uniform float specStrength; uniform float skirting; uniform float uvWorld; uniform float alphaCut;\n"
     "out vec4 finalColor;\n"
-    "vec3 N; vec3 V; vec3 specAcc = vec3(0.0);\n"
+    "vec3 N; vec3 V; vec3 specAcc;\n"
     "vec3 pointLight(vec3 lp, float radius, vec3 color) {\n"
     "  vec3 L = lp - fragPos; float d = length(L);\n"
     "  if (d >= radius) return vec3(0.0);\n"
@@ -83,6 +87,7 @@ static const char *FS_BODY =
     "  return color * att * diff;\n"
     "}\n"
     "void main() {\n"
+    "  specAcc = vec3(0.0);\n"
     "  vec3 n0 = fragNormal / max(length(fragNormal), 0.001);\n"
     "  vec2 uv = fragTexCoord;\n"
     "  if (uvWorld > 0.0) {\n"   /* map by world position: no stretching, seamless across tiles */
@@ -127,7 +132,11 @@ static const char *FS_BODY =
 
 /* Post-process: gentle filmic curve, cool shadows / warm highlights, vignette */
 static const char *POST_FS =
+#ifdef PLATFORM_WEB
+    "#version 300 es\nprecision mediump float;\n"
+#else
     "#version 330\n"
+#endif
     "in vec2 fragTexCoord; in vec4 fragColor;\n"
     "uniform sampler2D texture0; uniform float time;\n"
     "out vec4 finalColor;\n"
@@ -160,8 +169,13 @@ static void lit_load(LitShader *L, int normalMap)
 {
     static char vs[4096], fs[10000];
     const char *def = normalMap ? "#define NORMAL_MAP\n" : "";
-    snprintf(vs, sizeof vs, "#version 330\n%s%s", def, VS_BODY);
-    snprintf(fs, sizeof fs, "#version 330\n%s%s", def, FS_BODY);
+#ifdef PLATFORM_WEB
+    const char *ver = "#version 300 es\nprecision highp float;\n";
+#else
+    const char *ver = "#version 330\n";
+#endif
+    snprintf(vs, sizeof vs, "%s%s%s", ver, def, VS_BODY);
+    snprintf(fs, sizeof fs, "%s%s%s", ver, def, FS_BODY);
     L->sh = LoadShaderFromMemory(vs, fs);
     L->viewPos = GetShaderLocation(L->sh, "viewPos");
     L->lantern = GetShaderLocation(L->sh, "lanternPos");

@@ -23,6 +23,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifdef PLATFORM_WEB
+#include <emscripten/emscripten.h>
+#endif
 
 Game G;
 static BfsField startField;   /* BFS from the start tile, used for spawning */
@@ -550,6 +553,188 @@ static int try_move(int dir)
     return 1;
 }
 
+static int g_quit = 0;
+static int g_touchMode = 0;
+
+typedef struct {
+    int up, down, left, right, sprint;
+    int turnLeft, turnRight;
+    int hidePressed, dartPressed, flashPressed, coinPressed;
+    int camPressed, aiPressed, bfsPressed, wavePressed, pausePressed, helpPressed, menuPressed;
+    Vector2 joyKnob;
+    int joyActive;
+    float turnCooldown;
+} TouchInput;
+
+static TouchInput TI;
+static int prevTouchIds[10];
+static int prevTouchCount = 0;
+
+static int ui_clicked(Rectangle r)
+{
+    return IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(GetMousePosition(), r);
+}
+
+static int is_new_touch(int id)
+{
+    for (int i = 0; i < prevTouchCount; i++) {
+        if (prevTouchIds[i] == id) return 0;
+    }
+    return 1;
+}
+
+static Vector2 touch_joy_center(float *outRadius)
+{
+    float r = fminf(64.0f, SCREEN_H * 0.14f);
+    if (outRadius) *outRadius = r;
+    return (Vector2){ 26.0f + r, SCREEN_H - FOOTER_H - 22.0f - r };
+}
+
+static void touch_action_layout(Vector2 *cHide, Vector2 *cDart, Vector2 *cFlash, Vector2 *cCoin, float *outR)
+{
+    float r = fminf(34.0f, SCREEN_H * 0.075f);
+    if (outR) *outR = r;
+    float bx = SCREEN_W - 26.0f - r;
+    float by = SCREEN_H - FOOTER_H - 22.0f - r;
+    *cHide  = (Vector2){ bx, by - r * 2.4f };
+    *cDart  = (Vector2){ bx - r * 2.45f, by };
+    *cFlash = (Vector2){ bx - r * 2.45f, by - r * 2.4f };
+    *cCoin  = (Vector2){ bx, by };
+}
+
+static void touch_top_pills(Rectangle pills[7])
+{
+    float w = 54.0f, h = 28.0f, gap = 6.0f;
+    float x = 14.0f, y = HUD_H + 10.0f;
+    for (int i = 0; i < 7; i++) {
+        pills[i] = (Rectangle){ x + i * (w + gap), y, w, h };
+    }
+}
+
+static void update_touch_controls(float dt)
+{
+    int tc = GetTouchPointCount();
+    if (tc > 0) g_touchMode = 1;
+
+    TI.up = TI.down = TI.left = TI.right = TI.sprint = 0;
+    TI.turnLeft = TI.turnRight = 0;
+    TI.hidePressed = TI.dartPressed = TI.flashPressed = TI.coinPressed = 0;
+    TI.camPressed = TI.aiPressed = TI.bfsPressed = TI.wavePressed = 0;
+    TI.pausePressed = TI.helpPressed = TI.menuPressed = 0;
+    TI.joyActive = 0;
+    TI.joyKnob = (Vector2){ 0, 0 };
+    if (TI.turnCooldown > 0.0f) TI.turnCooldown -= dt;
+
+    if (!g_touchMode) {
+        prevTouchCount = 0;
+        return;
+    }
+
+    float jr;
+    Vector2 jc = touch_joy_center(&jr);
+    Vector2 cHide, cDart, cFlash, cCoin;
+    float ar;
+    touch_action_layout(&cHide, &cDart, &cFlash, &cCoin, &ar);
+    Rectangle pills[7];
+    touch_top_pills(pills);
+
+    int npts = tc > 0 ? (tc > 10 ? 10 : tc) : (IsMouseButtonDown(MOUSE_BUTTON_LEFT) ? 1 : 0);
+    for (int i = 0; i < npts; i++) {
+        Vector2 p = tc > 0 ? GetTouchPosition(i) : GetMousePosition();
+        int id = tc > 0 ? GetTouchPointId(i) : 0;
+        int justPressed = tc > 0 ? is_new_touch(id) : IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+
+        if (justPressed) {
+            if (CheckCollisionPointCircle(p, cHide, ar + 10.0f))  { TI.hidePressed = 1;  continue; }
+            if (CheckCollisionPointCircle(p, cDart, ar + 10.0f))  { TI.dartPressed = 1;  continue; }
+            if (CheckCollisionPointCircle(p, cFlash, ar + 10.0f)) { TI.flashPressed = 1; continue; }
+            if (CheckCollisionPointCircle(p, cCoin, ar + 10.0f))  { TI.coinPressed = 1;  continue; }
+            if (CheckCollisionPointRec(p, pills[0])) { TI.camPressed = 1;   continue; }
+            if (CheckCollisionPointRec(p, pills[1])) { TI.aiPressed = 1;    continue; }
+            if (CheckCollisionPointRec(p, pills[2])) { TI.bfsPressed = 1;   continue; }
+            if (CheckCollisionPointRec(p, pills[3])) { TI.wavePressed = 1;  continue; }
+            if (CheckCollisionPointRec(p, pills[4])) { TI.pausePressed = 1; continue; }
+            if (CheckCollisionPointRec(p, pills[5])) { TI.helpPressed = 1;  continue; }
+            if (CheckCollisionPointRec(p, pills[6])) { TI.menuPressed = 1;  continue; }
+        }
+
+        float dx = p.x - jc.x, dy = p.y - jc.y;
+        float dist = sqrtf(dx * dx + dy * dy);
+        if (dist <= jr * 2.3f && p.x < SCREEN_W * 0.45f) {
+            TI.joyActive = 1;
+            float clampD = dist > jr ? jr : dist;
+            if (dist > 1.0f) {
+                TI.joyKnob = (Vector2){ dx / dist * clampD, dy / dist * clampD };
+            }
+            if (dist > 14.0f) {
+                if (CAM_IS_INSIDE(G.camMode)) {
+                    if (dy < -14.0f) TI.up = 1;
+                    else if (dy > 20.0f) TI.down = 1;
+                    if (TI.turnCooldown <= 0.0f) {
+                        if (dx < -22.0f) { TI.turnLeft = 1; TI.turnCooldown = 0.22f; }
+                        else if (dx > 22.0f) { TI.turnRight = 1; TI.turnCooldown = 0.22f; }
+                    }
+                } else {
+                    if (dy < -14.0f) TI.up = 1;
+                    if (dy > 14.0f)  TI.down = 1;
+                    if (dx < -14.0f) TI.left = 1;
+                    if (dx > 14.0f)  TI.right = 1;
+                }
+                if (dist > jr * 0.72f) TI.sprint = 1;
+            }
+        }
+    }
+
+    prevTouchCount = tc > 10 ? 10 : tc;
+    for (int i = 0; i < prevTouchCount; i++) {
+        prevTouchIds[i] = GetTouchPointId(i);
+    }
+}
+
+static void draw_touch_btn(Vector2 c, float r, const char *label, const char *sub, Color col, int active)
+{
+    DrawCircleV(c, r, Fade(active ? col : (Color){ 18, 22, 36, 255 }, active ? 0.45f : 0.72f));
+    DrawCircleLines((int)c.x, (int)c.y, r, Fade(col, active ? 1.0f : 0.75f));
+    text_center(label, (int)c.x, (int)c.y - (sub ? 12 : 7), 14, col);
+    if (sub) text_center(sub, (int)c.x, (int)c.y + 4, 13, WHITE);
+}
+
+static void draw_touch_controls(void)
+{
+    if (!g_touchMode || G.paused) return;
+
+    float jr;
+    Vector2 jc = touch_joy_center(&jr);
+    DrawCircleV(jc, jr, Fade((Color){ 16, 20, 32, 255 }, 0.52f));
+    DrawCircleLines((int)jc.x, (int)jc.y, jr, Fade(C_ACCENT, 0.55f));
+    Vector2 knob = { jc.x + TI.joyKnob.x, jc.y + TI.joyKnob.y };
+    DrawCircleV(knob, jr * 0.40f, Fade(TI.sprint ? C_GOLD : C_ACCENT, TI.joyActive ? 0.75f : 0.45f));
+    if (!TI.joyActive) {
+        text_center("MOVE", (int)jc.x, (int)(jc.y - jr + 8), 11, Fade(C_TEXT, 0.55f));
+    }
+
+    Vector2 cHide, cDart, cFlash, cCoin;
+    float ar;
+    touch_action_layout(&cHide, &cDart, &cFlash, &cCoin, &ar);
+    Cell lw; int ld;
+    int nearLocker = render_near_locker(&lw, &ld);
+    draw_touch_btn(cHide, ar, G.inLocker ? "EXIT" : "HIDE", NULL,
+                   (G.inLocker || nearLocker) ? C_GREEN : C_MUTED, G.inLocker || nearLocker);
+    draw_touch_btn(cDart, ar, "DART", TextFormat("%d", G.darts), G.darts > 0 ? C_ACCENT : C_MUTED, G.darts > 0);
+    draw_touch_btn(cFlash, ar, "FLASH", TextFormat("%d", G.flashes), G.flashes > 0 ? C_FLASH : C_MUTED, G.flashes > 0);
+    draw_touch_btn(cCoin, ar, "COIN", TextFormat("%d", G.coins), G.coins > 0 ? C_GOLD : C_MUTED, G.coins > 0);
+
+    Rectangle pills[7];
+    touch_top_pills(pills);
+    const char *labels[7] = { "CAM", G.useAstar ? "A*" : "BFS", "MAP", "WAVE", "PAUSE", "HELP", "MENU" };
+    Color cols[7] = { C_ACCENT, C_GOLD, G.showBfs ? C_GREEN : C_TEXT, C_ACCENT, C_TEXT, C_TEXT, C_DANGER };
+    for (int i = 0; i < 7; i++) {
+        DrawRectangleRounded(pills[i], 0.35f, 4, Fade((Color){ 16, 20, 32, 255 }, 0.78f));
+        DrawRectangleRoundedLinesEx(pills[i], 0.35f, 4, 1.0f, Fade(cols[i], 0.65f));
+        text_center(labels[i], (int)(pills[i].x + pills[i].width * 0.5f), (int)pills[i].y + 7, 13, cols[i]);
+    }
+}
+
 static void update_player(float dt)
 {
     Cell lw; int ld;
@@ -558,7 +743,7 @@ static void update_player(float dt)
     /* Locker interaction: SPACE ONLY when near/in locker */
     if (G.inLocker) {
         G.isSprinting = 0;
-        if (IsKeyPressed(KEY_SPACE)) {
+        if (IsKeyPressed(KEY_SPACE) || TI.hidePressed) {
             G.inLocker = 0;
             audio_play_locker();
             log_push(&G.log, "Exited locker.");
@@ -566,7 +751,7 @@ static void update_player(float dt)
         return;
     }
 
-    if (nearLocker && IsKeyPressed(KEY_SPACE)) {
+    if (nearLocker && (IsKeyPressed(KEY_SPACE) || TI.hidePressed)) {
         G.inLocker = 1;
         G.lockerCell = lw;
         G.lockerDir = ld;
@@ -577,17 +762,17 @@ static void update_player(float dt)
     }
 
     /* Stun Dart: Z ONLY (or 1 as number shortcut). Never SPACE! */
-    if (IsKeyPressed(KEY_Z) || IsKeyPressed(KEY_ONE)) {
+    if (IsKeyPressed(KEY_Z) || IsKeyPressed(KEY_ONE) || TI.dartPressed) {
         fire_dart();
     }
 
     /* Flash Grenade: E, or G, or 2, or K */
-    if (IsKeyPressed(KEY_E) || IsKeyPressed(KEY_G) || IsKeyPressed(KEY_TWO) || IsKeyPressed(KEY_K)) {
+    if (IsKeyPressed(KEY_E) || IsKeyPressed(KEY_G) || IsKeyPressed(KEY_TWO) || IsKeyPressed(KEY_K) || TI.flashPressed) {
         throw_flash();
     }
 
     /* Distraction coin toss: Q or T */
-    if ((IsKeyPressed(KEY_Q) || IsKeyPressed(KEY_T)) && G.coins > 0 && !G.coinActive) {
+    if ((IsKeyPressed(KEY_Q) || IsKeyPressed(KEY_T) || TI.coinPressed) && G.coins > 0 && !G.coinActive) {
         G.coins--;
         G.coinActive = 1;
         G.coinTimer = 0.0f;
@@ -607,13 +792,13 @@ static void update_player(float dt)
         logf_msg("Tossed coin distraction! (%d left)", G.coins, 0);
     }
 
-    int up = IsKeyDown(KEY_UP) || IsKeyDown(KEY_W);
-    int down = IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S);
-    int left = IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A);
-    int right = IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D);
+    int up = IsKeyDown(KEY_UP) || IsKeyDown(KEY_W) || TI.up;
+    int down = IsKeyDown(KEY_DOWN) || IsKeyDown(KEY_S) || TI.down;
+    int left = IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A) || TI.left;
+    int right = IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D) || TI.right;
 
     /* Sprint & Stamina */
-    int shiftDown = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT);
+    int shiftDown = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT) || TI.sprint;
     int wantsMove = up || down || left || right;
     if (shiftDown && wantsMove && !G.exhausted && G.stamina > 0.05f) {
         G.isSprinting = 1;
@@ -640,9 +825,9 @@ static void update_player(float dt)
 
     if (CAM_IS_INSIDE(G.camMode)) {
         /* Third/first person: A/D turn 90 degrees, W/S walk forward/back */
-        if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A))
+        if (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A) || TI.turnLeft)
             G.facing = (G.facing + 3) % 4;
-        if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D))
+        if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D) || TI.turnRight)
             G.facing = (G.facing + 1) % 4;
         if (G.moveTimer > 0.0f) {
             G.moveTimer -= dt;
@@ -1185,6 +1370,7 @@ static void draw_play_scene(void)
             text_center("[SPACE] HIDE IN LOCKER", SCREEN_W / 2, SCREEN_H - 72, 22, (Color){ 40, 230, 130, 255 });
         }
     }
+    draw_touch_controls();
 }
 
 static void draw_panel(int w, int h)
@@ -1614,12 +1800,335 @@ static void draw_leaderboard(void)
 /* ------------------------------------------------------------------ */
 /* Main loop                                                           */
 /* ------------------------------------------------------------------ */
+static void update_draw_frame(void)
+{
+    float dt = GetFrameTime();
+    if (dt > 0.05f)
+        dt = 0.05f;
+
+    if (IsKeyPressed(KEY_F11) || ((IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT)) && IsKeyPressed(KEY_ENTER))) {
+        ToggleFullscreen();
+    }
+
+    audio_update(dt);
+
+    switch (G.state) {
+    case ST_MENU: {
+        G.menuTime += dt;
+        int cx = SCREEN_W / 2;
+        int left = IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A);
+        int right = IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D);
+        if (left || right) {
+            audio_play_menu_click();
+            G.difficulty = (G.difficulty + (left ? DIFF_COUNT - 1 : 1)) % DIFF_COUNT;
+        }
+        if (IsKeyPressed(KEY_ONE)) { audio_play_menu_click(); G.difficulty = DIFF_EASY; }
+        if (IsKeyPressed(KEY_TWO)) { audio_play_menu_click(); G.difficulty = DIFF_MEDIUM; }
+        if (IsKeyPressed(KEY_THREE)) { audio_play_menu_click(); G.difficulty = DIFF_HARD; }
+
+        for (int i = 0; i < DIFF_COUNT; i++) {
+            Rectangle dr = { cx - 240.0f + i * 164, 258, 152, 40 };
+            if (ui_clicked(dr)) {
+                audio_play_menu_click();
+                G.difficulty = (Difficulty)i;
+            }
+        }
+
+        int up = IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W);
+        int down = IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S);
+        Rectangle mrLeft = { cx - 240.0f, 362, 240, 40 };
+        Rectangle mrRight = { (float)cx, 362, 240, 40 };
+        if (ui_clicked(mrLeft)) up = 1;
+        if (ui_clicked(mrRight)) down = 1;
+        if (up || down) {
+            audio_play_menu_click();
+            G.mapChoice = (G.mapChoice + (up ? MAP_CHOICES - 1 : 1)) % MAP_CHOICES;
+            if (!G.hasActiveGame)
+                menu_new_maze();
+        }
+
+        if (G.hasActiveGame) {
+            int clickIdx = -1;
+            for (int i = 0; i < 6; i++) {
+                Rectangle r = { cx - 220.0f, 442.0f + i * 42, 440, 36 };
+                if (ui_clicked(r)) { clickIdx = i; break; }
+            }
+            if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_C) || IsKeyPressed(KEY_SPACE) || clickIdx == 0) {
+                audio_play_menu_click();
+                G.paused = 0;
+                G.camSnap = 1;
+                if (G.keysTaken == G.keyCount && cell_eq(G.player, G.exit)) {
+                    G.level++;
+                    setup_level();
+                } else {
+                    render_build_level();
+                }
+                G.state = ST_PLAY;
+                log_push(&G.log, "Resumed active run.");
+            } else if (IsKeyPressed(KEY_N) || clickIdx == 1) {
+                audio_play_menu_click();
+                new_game();
+            } else if (IsKeyPressed(KEY_L) || clickIdx == 2) { audio_play_menu_click(); G.state = ST_LEADERBOARD; }
+            else if (IsKeyPressed(KEY_H) || clickIdx == 3) { audio_play_menu_click(); G.state = ST_HELP; }
+            else if (clickIdx == 4) { ToggleFullscreen(); }
+            else if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_Q) || clickIdx == 5) {
+#ifndef PLATFORM_WEB
+                g_quit = 1;
+#endif
+            }
+        } else {
+            int clickIdx = -1;
+            for (int i = 0; i < 5; i++) {
+                Rectangle r = { cx - 180.0f, 446.0f + i * 48, 360, 40 };
+                if (ui_clicked(r)) { clickIdx = i; break; }
+            }
+            if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_N) || clickIdx == 0) {
+                audio_play_menu_click();
+                new_game();
+            } else if (IsKeyPressed(KEY_L) || clickIdx == 1) { audio_play_menu_click(); G.state = ST_LEADERBOARD; }
+            else if (IsKeyPressed(KEY_H) || clickIdx == 2) { audio_play_menu_click(); G.state = ST_HELP; }
+            else if (clickIdx == 3) { ToggleFullscreen(); }
+            else if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_Q) || clickIdx == 4) {
+#ifndef PLATFORM_WEB
+                g_quit = 1;
+#endif
+            }
+        }
+        break;
+    }
+
+    case ST_HELP:
+        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_H) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            audio_play_menu_click();
+            if (G.hasActiveGame) {
+                G.paused = 0;
+                G.camSnap = 1;
+                G.state = ST_PLAY;
+            } else {
+                menu_init();
+            }
+        }
+        break;
+
+    case ST_PLAY:
+        update_touch_controls(dt);
+        if (IsKeyPressed(KEY_ESCAPE) || TI.menuPressed) {
+            audio_play_menu_click();
+            G.paused = 1;
+            G.state = ST_MENU;
+            G.menuTime = 0.0f;
+            break;
+        }
+        if (IsKeyPressed(KEY_P) || TI.pausePressed || (G.paused && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)))
+            G.paused = !G.paused;
+        if (IsKeyPressed(KEY_V) || IsKeyPressed(KEY_M) || TI.bfsPressed) {
+            G.showBfs = !G.showBfs;
+            audio_play_menu_click();
+            if (G.showBfs)
+                log_push(&G.log, "AI Map: BFS queue & distance field active.");
+            else
+                log_push(&G.log, "AI Map: Standard 3D view restored.");
+        }
+        if (IsKeyPressed(KEY_H) || TI.helpPressed) {
+            audio_play_menu_click();
+            G.paused = 1;
+            G.state = ST_HELP;
+            break;
+        }
+        if (IsKeyPressed(KEY_F)) G.fog = !G.fog;
+        if (IsKeyPressed(KEY_C) || TI.camPressed) G.camMode = (G.camMode + 1) % CAM_COUNT;
+        if (IsKeyPressed(KEY_X) || TI.aiPressed) {
+            G.useAstar = !G.useAstar;
+            audio_play_menu_click();
+            if (G.useAstar)
+                log_push(&G.log, "AI Pathfinder: A* with Binary Min-Heap Priority Queue");
+            else
+                log_push(&G.log, "AI Pathfinder: Classic BFS with Circular Queue");
+        }
+        if ((IsKeyPressed(KEY_B) || TI.wavePressed) && !G.waveActive) {
+            G.waveActive = 1;
+            G.waveTime = 0.0f;
+            log_push(&G.log, "BFS replay: the queue explores outward from you");
+        }
+        log_update(&G.log, dt);
+        if (G.flashTimer > 0.0f)
+            G.flashTimer -= dt;
+
+        if (G.waveActive) {
+            G.waveTime += dt;
+            if (G.waveTime > WAVE_TIME + 0.9f)
+                G.waveActive = 0;
+        } else if (!G.paused) {
+            G.levelTime += dt;
+            update_coin(dt);
+            update_player(dt);
+            if (G.state == ST_PLAY) update_guards(dt);
+            if (G.state == ST_PLAY) update_dart(dt);
+            update_draw_positions(dt);
+            if (G.state == ST_PLAY) check_caught();
+        }
+        render_update_camera(dt);
+        break;
+
+    case ST_CAUGHT:
+        log_update(&G.log, dt);
+        G.stateTimer -= dt;
+        render_update_camera(dt);
+        if (G.stateTimer <= 0.0f) {
+            if (G.lives > 0) {
+                reset_positions();
+                G.state = ST_PLAY;
+            } else {
+                G.hasActiveGame = 0;
+                G.nameLen = 0;
+                G.name[0] = '\0';
+                G.state = ST_NAME_ENTRY;
+            }
+        }
+        break;
+
+    case ST_LEVEL_CLEAR:
+        update_draw_positions(dt);
+        render_update_camera(dt);
+        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            audio_play_menu_click();
+            G.level++;
+            setup_level();
+            G.state = ST_PLAY;
+        } else if (IsKeyPressed(KEY_ESCAPE)) {
+            audio_play_menu_click();
+            G.paused = 1;
+            G.state = ST_MENU;
+            G.menuTime = 0.0f;
+        }
+        break;
+
+    case ST_NAME_ENTRY: {
+        int cy = SCREEN_H / 2;
+        Rectangle btnSubmit = { SCREEN_W / 2.0f - 90, (float)cy + 80, 180, 36 };
+#ifdef PLATFORM_WEB
+        Rectangle box = { SCREEN_W / 2.0f - 160, (float)cy + 20, 320, 48 };
+        if (ui_clicked(box)) {
+            char *res = emscripten_run_script_string("prompt('Enter your name for the leaderboard (A-Z, 0-9):', '') || ''");
+            if (res && res[0]) {
+                G.nameLen = 0;
+                for (int i = 0; res[i] && G.nameLen < NAME_LEN - 1; i++) {
+                    if (isalnum((unsigned char)res[i]) || res[i] == '_') {
+                        G.name[G.nameLen++] = res[i];
+                    }
+                }
+                G.name[G.nameLen] = '\0';
+            }
+        }
+#endif
+        int ch = GetCharPressed();
+        while (ch > 0) {
+            if (ch < 128 && (isalnum(ch) || ch == '_') && G.nameLen < NAME_LEN - 1) {
+                G.name[G.nameLen++] = (char)ch;
+                G.name[G.nameLen] = '\0';
+            }
+            ch = GetCharPressed();
+        }
+        if ((IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) && G.nameLen > 0)
+            G.name[--G.nameLen] = '\0';
+        if (IsKeyPressed(KEY_ENTER) || ui_clicked(btnSubmit)) {
+            const char *nm = G.nameLen ? G.name : "PLAYER";
+            G.board = bst_insert(G.board, nm, G.score, G.level, G.difficulty, &G.lastNode);
+            G.lastRank = bst_count_greater(G.board, G.score) + 1;
+            bst_save(G.board, SAVE_FILE);
+            G.state = ST_LEADERBOARD;
+        }
+        break;
+    }
+
+    case ST_LEADERBOARD: {
+        G.menuTime += dt;
+        Rectangle btnPlay = { SCREEN_W - 355.0f, SCREEN_H - 44.0f, 140, 32 };
+        Rectangle btnMenu = { SCREEN_W - 195.0f, SCREEN_H - 44.0f, 150, 32 };
+        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) || ui_clicked(btnPlay)) {
+            audio_play_menu_click();
+            if (G.hasActiveGame) {
+                G.paused = 0;
+                G.camSnap = 1;
+                G.state = ST_PLAY;
+            } else {
+                new_game();
+            }
+        }
+        else if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_L) || ui_clicked(btnMenu)) { audio_play_menu_click(); menu_init(); }
+        break;
+    }
+    }
+
+    BeginDrawing();
+    ClearBackground(C_BG);
+    switch (G.state) {
+    case ST_MENU:        draw_menu(); break;
+    case ST_HELP:        draw_help(); break;
+    case ST_LEADERBOARD: draw_leaderboard(); break;
+    case ST_PLAY:
+        draw_play_scene();
+        if (G.waveActive)
+            text_center(TextFormat("BFS REPLAY  -  %d cells visited, peak queue size %d",
+                                   G.field.orderCount, G.field.maxQueue),
+                        SCREEN_W / 2, HUD_H + 16, 22, WHITE);
+        if (G.paused) {
+            draw_panel(360, 140);
+            text_center("PAUSED", SCREEN_W / 2, SCREEN_H / 2 - 34, 40, C_ACCENT);
+            text_center(g_touchMode ? "Tap anywhere to continue" : "Press P to continue",
+                        SCREEN_W / 2, SCREEN_H / 2 + 16, 20, C_MUTED);
+        }
+        break;
+    case ST_CAUGHT:
+        draw_play_scene();
+        draw_panel(420, 160);
+        text_center("CAUGHT!", SCREEN_W / 2, SCREEN_H / 2 - 50, 52, C_DANGER);
+        text_center(G.lives > 0 ? TextFormat("Lives left: %d", G.lives) : "No lives left...",
+                    SCREEN_W / 2, SCREEN_H / 2 + 16, 22, C_TEXT);
+        break;
+    case ST_LEVEL_CLEAR:
+        draw_play_scene();
+        draw_panel(480, 230);
+        text_center(TextFormat("LEVEL %d ESCAPED!", G.level), SCREEN_W / 2, SCREEN_H / 2 - 82, 40, C_GREEN);
+        text_center(TextFormat("Bonus +%d", G.lastBonus), SCREEN_W / 2, SCREEN_H / 2 - 22, 26, C_GOLD);
+        text_center(TextFormat("Total score %d", G.score), SCREEN_W / 2, SCREEN_H / 2 + 14, 22, C_TEXT);
+        text_center(G.mapChoice == MAP_TOUR
+                        ? TextFormat("ENTER / TAP - next level: %s", MAP_NAMES[map_for_level(G.level + 1)])
+                        : "ENTER / TAP - next level (more guards!)",
+                    SCREEN_W / 2, SCREEN_H / 2 + 60, 20, C_MUTED);
+        break;
+    case ST_NAME_ENTRY: {
+        draw_panel(520, 290);
+        int cy = SCREEN_H / 2;
+        text_center("GAME OVER", SCREEN_W / 2, cy - 114, 44, C_DANGER);
+        text_center(TextFormat("Score %d  -  reached level %d on %s", G.score, G.level, DIFF.name), SCREEN_W / 2,
+                    cy - 58, 22, C_TEXT);
+        text_center(g_touchMode ? "Tap box to type name" : "Type your name and press ENTER",
+                    SCREEN_W / 2, cy - 18, 18, C_MUTED);
+        Rectangle box = { SCREEN_W / 2.0f - 160, (float)cy + 20, 320, 48 };
+        DrawRectangleRounded(box, 0.25f, 6, C_BG);
+        DrawRectangleRoundedLinesEx(box, 0.25f, 6, 2.0f, C_ACCENT);
+        const char *shown = TextFormat("%s%s", G.name, ((int)(GetTime() * 2) % 2) ? "_" : " ");
+        text_center(shown, SCREEN_W / 2, cy + 33, 24, C_TEXT);
+        Rectangle btnSubmit = { SCREEN_W / 2.0f - 90, (float)cy + 80, 180, 36 };
+        DrawRectangleRounded(btnSubmit, 0.3f, 6, Fade(C_ACCENT, 0.9f));
+        text_center("SUBMIT", SCREEN_W / 2, cy + 89, 18, C_BG);
+        break;
+    }
+    }
+    EndDrawing();
+}
+
 int main(void)
 {
     srand((unsigned)time(NULL));
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT | FLAG_WINDOW_RESIZABLE);
     InitWindow(DEFAULT_W, DEFAULT_H, "Guard Escape 3D - DSA in C");
+#ifdef PLATFORM_WEB
+    g_touchMode = EM_ASM_INT({ return (('ontouchstart' in window) || navigator.maxTouchPoints > 0) ? 1 : 0; });
+#else
     SetWindowMinSize(960, 540);
+#endif
     SetExitKey(KEY_NULL);
     SetTargetFPS(60);
 
@@ -1638,262 +2147,13 @@ int main(void)
     G.camMode = CAM_THIRD_PERSON;
     menu_init();
 
-    int quit = 0;
-    while (!WindowShouldClose() && !quit) {
-        float dt = GetFrameTime();
-        if (dt > 0.05f)
-            dt = 0.05f;
-
-        if (IsKeyPressed(KEY_F11) || ((IsKeyDown(KEY_LEFT_ALT) || IsKeyDown(KEY_RIGHT_ALT)) && IsKeyPressed(KEY_ENTER))) {
-            ToggleFullscreen();
-        }
-
-        audio_update(dt);
-
-        switch (G.state) {
-        case ST_MENU:
-            G.menuTime += dt;
-            int left = IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A);
-            int right = IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D);
-            if (left || right) {
-                audio_play_menu_click();
-                G.difficulty = (G.difficulty + (left ? DIFF_COUNT - 1 : 1)) % DIFF_COUNT;
-            }
-            if (IsKeyPressed(KEY_ONE)) { audio_play_menu_click(); G.difficulty = DIFF_EASY; }
-            if (IsKeyPressed(KEY_TWO)) { audio_play_menu_click(); G.difficulty = DIFF_MEDIUM; }
-            if (IsKeyPressed(KEY_THREE)) { audio_play_menu_click(); G.difficulty = DIFF_HARD; }
-
-            int up = IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W);
-            int down = IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S);
-            if (up || down) {
-                audio_play_menu_click();
-                G.mapChoice = (G.mapChoice + (up ? MAP_CHOICES - 1 : 1)) % MAP_CHOICES;
-                if (!G.hasActiveGame)
-                    menu_new_maze();
-            }
-            if (G.hasActiveGame) {
-                if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_C) || IsKeyPressed(KEY_SPACE)) {
-                    audio_play_menu_click();
-                    G.paused = 0;
-                    G.camSnap = 1;
-                    if (G.keysTaken == G.keyCount && cell_eq(G.player, G.exit)) {
-                        G.level++;
-                        setup_level();
-                    } else {
-                        render_build_level();
-                    }
-                    G.state = ST_PLAY;
-                    log_push(&G.log, "Resumed active run.");
-                } else if (IsKeyPressed(KEY_N)) {
-                    audio_play_menu_click();
-                    new_game();
-                } else if (IsKeyPressed(KEY_L)) { audio_play_menu_click(); G.state = ST_LEADERBOARD; }
-                else if (IsKeyPressed(KEY_H)) { audio_play_menu_click(); G.state = ST_HELP; }
-                else if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_Q)) quit = 1;
-            } else {
-                if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_N)) {
-                    audio_play_menu_click();
-                    new_game();
-                } else if (IsKeyPressed(KEY_L)) { audio_play_menu_click(); G.state = ST_LEADERBOARD; }
-                else if (IsKeyPressed(KEY_H)) { audio_play_menu_click(); G.state = ST_HELP; }
-                else if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_Q)) quit = 1;
-            }
-            break;
-
-        case ST_HELP:
-            if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_H)) {
-                audio_play_menu_click();
-                if (G.hasActiveGame) {
-                    G.paused = 0;
-                    G.camSnap = 1;
-                    G.state = ST_PLAY;
-                } else {
-                    menu_init();
-                }
-            }
-            break;
-
-        case ST_PLAY:
-            if (IsKeyPressed(KEY_ESCAPE)) {
-                audio_play_menu_click();
-                G.paused = 1;
-                G.state = ST_MENU;
-                G.menuTime = 0.0f;
-                break;
-            }
-            if (IsKeyPressed(KEY_P)) G.paused = !G.paused;
-            if (IsKeyPressed(KEY_V) || IsKeyPressed(KEY_M)) {
-                G.showBfs = !G.showBfs;
-                audio_play_menu_click();
-                if (G.showBfs)
-                    log_push(&G.log, "AI Map: BFS queue & distance field active.");
-                else
-                    log_push(&G.log, "AI Map: Standard 3D view restored.");
-            }
-            if (IsKeyPressed(KEY_H)) {
-                audio_play_menu_click();
-                G.paused = 1;
-                G.state = ST_HELP;
-                break;
-            }
-            if (IsKeyPressed(KEY_F)) G.fog = !G.fog;
-            if (IsKeyPressed(KEY_C)) G.camMode = (G.camMode + 1) % CAM_COUNT;
-            if (IsKeyPressed(KEY_X)) {
-                G.useAstar = !G.useAstar;
-                audio_play_menu_click();
-                if (G.useAstar)
-                    log_push(&G.log, "AI Pathfinder: A* with Binary Min-Heap Priority Queue");
-                else
-                    log_push(&G.log, "AI Pathfinder: Classic BFS with Circular Queue");
-            }
-            if (IsKeyPressed(KEY_B) && !G.waveActive) {
-                G.waveActive = 1;
-                G.waveTime = 0.0f;
-                log_push(&G.log, "BFS replay: the queue explores outward from you");
-            }
-            log_update(&G.log, dt);
-            if (G.flashTimer > 0.0f)
-                G.flashTimer -= dt;
-
-            if (G.waveActive) {
-                G.waveTime += dt;
-                if (G.waveTime > WAVE_TIME + 0.9f)
-                    G.waveActive = 0;
-            } else if (!G.paused) {
-                G.levelTime += dt;
-                update_coin(dt);
-                update_player(dt);
-                if (G.state == ST_PLAY) update_guards(dt);
-                if (G.state == ST_PLAY) update_dart(dt);
-                update_draw_positions(dt);
-                if (G.state == ST_PLAY) check_caught();
-            }
-            render_update_camera(dt);
-            break;
-
-        case ST_CAUGHT:
-            log_update(&G.log, dt);
-            G.stateTimer -= dt;
-            render_update_camera(dt);
-            if (G.stateTimer <= 0.0f) {
-                if (G.lives > 0) {
-                    reset_positions();
-                    G.state = ST_PLAY;
-                } else {
-                    G.hasActiveGame = 0;
-                    G.nameLen = 0;
-                    G.name[0] = '\0';
-                    G.state = ST_NAME_ENTRY;
-                }
-            }
-            break;
-
-        case ST_LEVEL_CLEAR:
-            update_draw_positions(dt);
-            render_update_camera(dt);
-            if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) {
-                audio_play_menu_click();
-                G.level++;
-                setup_level();
-                G.state = ST_PLAY;
-            } else if (IsKeyPressed(KEY_ESCAPE)) {
-                audio_play_menu_click();
-                G.paused = 1;
-                G.state = ST_MENU;
-                G.menuTime = 0.0f;
-            }
-            break;
-
-        case ST_NAME_ENTRY: {
-            int ch = GetCharPressed();
-            while (ch > 0) {
-                if (ch < 128 && (isalnum(ch) || ch == '_') && G.nameLen < NAME_LEN - 1) {
-                    G.name[G.nameLen++] = (char)ch;
-                    G.name[G.nameLen] = '\0';
-                }
-                ch = GetCharPressed();
-            }
-            if ((IsKeyPressed(KEY_BACKSPACE) || IsKeyPressedRepeat(KEY_BACKSPACE)) && G.nameLen > 0)
-                G.name[--G.nameLen] = '\0';
-            if (IsKeyPressed(KEY_ENTER)) {
-                const char *nm = G.nameLen ? G.name : "PLAYER";
-                G.board = bst_insert(G.board, nm, G.score, G.level, G.difficulty, &G.lastNode);
-                G.lastRank = bst_count_greater(G.board, G.score) + 1;
-                bst_save(G.board, SAVE_FILE);
-                G.state = ST_LEADERBOARD;
-            }
-            break;
-        }
-
-        case ST_LEADERBOARD:
-            G.menuTime += dt;
-            if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) {
-                audio_play_menu_click();
-                if (G.hasActiveGame) {
-                    G.paused = 0;
-                    G.camSnap = 1;
-                    G.state = ST_PLAY;
-                } else {
-                    new_game();
-                }
-            }
-            else if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_L)) { audio_play_menu_click(); menu_init(); }
-            break;
-        }
-
-        BeginDrawing();
-        ClearBackground(C_BG);
-        switch (G.state) {
-        case ST_MENU:        draw_menu(); break;
-        case ST_HELP:        draw_help(); break;
-        case ST_LEADERBOARD: draw_leaderboard(); break;
-        case ST_PLAY:
-            draw_play_scene();
-            if (G.waveActive)
-                text_center(TextFormat("BFS REPLAY  -  %d cells visited, peak queue size %d",
-                                       G.field.orderCount, G.field.maxQueue),
-                            SCREEN_W / 2, HUD_H + 16, 22, WHITE);
-            if (G.paused) {
-                draw_panel(360, 140);
-                text_center("PAUSED", SCREEN_W / 2, SCREEN_H / 2 - 34, 40, C_ACCENT);
-                text_center("Press P to continue", SCREEN_W / 2, SCREEN_H / 2 + 16, 20, C_MUTED);
-            }
-            break;
-        case ST_CAUGHT:
-            draw_play_scene();
-            draw_panel(420, 160);
-            text_center("CAUGHT!", SCREEN_W / 2, SCREEN_H / 2 - 50, 52, C_DANGER);
-            text_center(G.lives > 0 ? TextFormat("Lives left: %d", G.lives) : "No lives left...",
-                        SCREEN_W / 2, SCREEN_H / 2 + 16, 22, C_TEXT);
-            break;
-        case ST_LEVEL_CLEAR:
-            draw_play_scene();
-            draw_panel(480, 230);
-            text_center(TextFormat("LEVEL %d ESCAPED!", G.level), SCREEN_W / 2, SCREEN_H / 2 - 82, 40, C_GREEN);
-            text_center(TextFormat("Bonus +%d", G.lastBonus), SCREEN_W / 2, SCREEN_H / 2 - 22, 26, C_GOLD);
-            text_center(TextFormat("Total score %d", G.score), SCREEN_W / 2, SCREEN_H / 2 + 14, 22, C_TEXT);
-            text_center(G.mapChoice == MAP_TOUR
-                            ? TextFormat("ENTER - next level: %s (more guards!)", MAP_NAMES[map_for_level(G.level + 1)])
-                            : "ENTER - next level (more guards!)",
-                        SCREEN_W / 2, SCREEN_H / 2 + 60, 20, C_MUTED);
-            break;
-        case ST_NAME_ENTRY: {
-            draw_panel(520, 260);
-            int cy = SCREEN_H / 2;
-            text_center("GAME OVER", SCREEN_W / 2, cy - 104, 44, C_DANGER);
-            text_center(TextFormat("Score %d  -  reached level %d on %s", G.score, G.level, DIFF.name), SCREEN_W / 2,
-                        cy - 48, 22, C_TEXT);
-            text_center("Type your name and press ENTER", SCREEN_W / 2, cy - 12, 18, C_MUTED);
-            Rectangle box = { SCREEN_W / 2.0f - 160, (float)cy + 20, 320, 48 };
-            DrawRectangleRounded(box, 0.25f, 6, C_BG);
-            DrawRectangleRoundedLinesEx(box, 0.25f, 6, 2.0f, C_ACCENT);
-            const char *shown = TextFormat("%s%s", G.name, ((int)(GetTime() * 2) % 2) ? "_" : " ");
-            text_center(shown, SCREEN_W / 2, cy + 33, 24, C_TEXT);
-            break;
-        }
-        }
-        EndDrawing();
+#ifdef PLATFORM_WEB
+    emscripten_set_main_loop(update_draw_frame, 0, 1);
+#else
+    while (!WindowShouldClose() && !g_quit) {
+        update_draw_frame();
     }
+#endif
 
     bst_free(G.board);
     render_unload();

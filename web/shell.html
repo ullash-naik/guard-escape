@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0b12">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Guard Escape 3D</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0a0b12;
+      color: #e8eaf2;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    #canvas {
+      display: block;
+      width: 100vw;
+      height: 100dvh;
+      outline: none;
+      touch-action: none;
+      background: #0a0b12;
+    }
+    #loader {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      background: #0a0b12;
+      z-index: 20;
+      transition: opacity 0.3s ease;
+    }
+    #loader.hidden { opacity: 0; pointer-events: none; }
+    .title {
+      font-size: clamp(26px, 5vw, 44px);
+      font-weight: 800;
+      letter-spacing: 2px;
+      color: #58dcff;
+    }
+    .sub { font-size: 14px; color: #8a91ac; text-align: center; padding: 0 20px; }
+    .bar-wrap {
+      width: min(320px, 78vw);
+      height: 8px;
+      background: #181c2c;
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid rgba(88, 220, 255, 0.35);
+    }
+    .bar-fill {
+      width: 10%;
+      height: 100%;
+      background: linear-gradient(90deg, #58dcff, #50de84);
+      transition: width 0.2s ease;
+    }
+    #rotate-hint {
+      display: none;
+      position: fixed;
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(18, 20, 31, 0.92);
+      border: 1px solid rgba(88, 220, 255, 0.45);
+      color: #e8eaf2;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      z-index: 15;
+      gap: 10px;
+      align-items: center;
+    }
+    #rotate-hint button {
+      background: none;
+      border: none;
+      color: #58dcff;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    @media (max-width: 768px) and (orientation: portrait) {
+      #rotate-hint.show { display: flex; }
+    }
+  </style>
+</head>
+<body>
+  <div id="loader">
+    <div class="title">GUARD ESCAPE 3D</div>
+    <div class="bar-wrap"><div class="bar-fill" id="bar"></div></div>
+    <div class="sub" id="status">Downloading 3D assets (~8 MB)...</div>
+  </div>
+
+  <div id="rotate-hint" class="show">
+    <span>Rotate to landscape for best 3D view</span>
+    <button type="button" onclick="this.parentElement.classList.remove('show')">OK</button>
+  </div>
+
+  <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const loader = document.getElementById('loader');
+    const bar = document.getElementById('bar');
+    const statusEl = document.getElementById('status');
+
+    function syncCanvasResolution() {
+      const vw = Math.max(window.innerWidth, 320);
+      const vh = Math.max(window.innerHeight, 240);
+      let cw = vw;
+      let ch = vh;
+      if (vw < 1100) {
+        cw = 1280;
+        ch = Math.max(580, Math.round(1280 * (vh / vw)));
+      }
+      if (canvas.width !== cw || canvas.height !== ch) {
+        canvas.width = cw;
+        canvas.height = ch;
+      }
+    }
+    syncCanvasResolution();
+    window.addEventListener('resize', syncCanvasResolution);
+
+    /* Unlock WebAudio on first user tap/click on mobile & desktop browsers */
+    function unlockAudio() {
+      if (window.AudioContext || window.webkitAudioContext) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!window._geAudioCtx) {
+          try { window._geAudioCtx = new Ctx(); } catch (_) {}
+        }
+        if (window._geAudioCtx && window._geAudioCtx.state === 'suspended') {
+          window._geAudioCtx.resume().catch(() => {});
+        }
+      }
+    }
+    ['pointerdown', 'touchstart', 'keydown'].forEach(ev =>
+      window.addEventListener(ev, unlockAudio, { passive: true })
+    );
+
+    var Module = {
+      canvas: canvas,
+      setStatus: function(text) {
+        if (!text) {
+          bar.style.width = '100%';
+          setTimeout(() => loader.classList.add('hidden'), 150);
+          return;
+        }
+        statusEl.textContent = text;
+        const m = text.match(/\((\d+(\.\d+)?)\/(\d+)\)/);
+        if (m) {
+          const pct = Math.min(100, Math.round((parseFloat(m[1]) / parseFloat(m[3])) * 100));
+          bar.style.width = pct + '%';
+        }
+      },
+      monitorRunDependencies: function(left) {
+        if (left === 0) {
+          bar.style.width = '100%';
+          setTimeout(() => loader.classList.add('hidden'), 200);
+        }
+      }
+    };
+  </script>
+  {{{ SCRIPT }}}
+</body>
+</html>

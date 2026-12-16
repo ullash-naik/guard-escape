@@ -3,6 +3,7 @@ test_ds.exe
 tools/*.exe
 *.o
 *.obj
+web/dist/
 
 # OS and Editor files
 .vscode/
