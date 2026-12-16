@@ -553,7 +553,15 @@ static int try_move(int dir)
     return 1;
 }
 
+#ifndef PLATFORM_WEB
 static int g_quit = 0;
+#else
+EMSCRIPTEN_KEEPALIVE void ge_resize(int w, int h)
+{
+    if (w > 0 && h > 0)
+        SetWindowSize(w, h);
+}
+#endif
 static int g_touchMode = 0;
 
 typedef struct {
@@ -1421,18 +1429,30 @@ static void draw_menu(void)
             "[N]  New Game",
             "[L]  Leaderboard",
             "[H]  How it works",
-            "[F11]  Fullscreen",
-            "[ESC]  Quit"
+            "[F11]  Fullscreen"
+#ifndef PLATFORM_WEB
+            , "[ESC]  Quit"
+#endif
         };
-        for (int i = 0; i < 6; i++) {
+        int count = (int)(sizeof(items) / sizeof(items[0]));
+        for (int i = 0; i < count; i++) {
             Rectangle r = { cx - 220.0f, 442.0f + i * 42, 440, 36 };
             DrawRectangleRounded(r, 0.3f, 6, i == 0 ? Fade(C_ACCENT, 0.92f) : (i == 1 ? Fade((Color){ 32, 44, 72, 255 }, 0.92f) : Fade(C_HUD, 0.92f)));
             DrawRectangleRoundedLinesEx(r, 0.3f, 6, 1.5f, i == 0 ? C_ACCENT : (i == 1 ? Fade(C_GOLD, 0.65f) : Fade(C_ACCENT, 0.35f)));
             text_center(items[i], cx, (int)r.y + 8, 19, i == 0 ? C_BG : (i == 1 ? C_GOLD : C_TEXT));
         }
     } else {
-        const char *items[] = { "[ENTER]  Play", "[L]  Leaderboard", "[H]  How it works", "[F11]  Maximize / Fullscreen", "[ESC]  Quit" };
-        for (int i = 0; i < 5; i++) {
+        const char *items[] = {
+            "[ENTER]  Play",
+            "[L]  Leaderboard",
+            "[H]  How it works",
+            "[F11]  Maximize / Fullscreen"
+#ifndef PLATFORM_WEB
+            , "[ESC]  Quit"
+#endif
+        };
+        int count = (int)(sizeof(items) / sizeof(items[0]));
+        for (int i = 0; i < count; i++) {
             Rectangle r = { cx - 180.0f, 446.0f + i * 48, 360, 40 };
             DrawRectangleRounded(r, 0.3f, 6, i == 0 ? Fade(C_ACCENT, 0.92f) : Fade(C_HUD, 0.92f));
             if (i != 0)
@@ -2122,15 +2142,19 @@ static void update_draw_frame(void)
 int main(void)
 {
     srand((unsigned)time(NULL));
+#ifdef PLATFORM_WEB
+    SetConfigFlags(FLAG_VSYNC_HINT | FLAG_WINDOW_RESIZABLE);
+#else
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_VSYNC_HINT | FLAG_WINDOW_RESIZABLE);
+#endif
     InitWindow(DEFAULT_W, DEFAULT_H, "Guard Escape 3D - DSA in C");
 #ifdef PLATFORM_WEB
     g_touchMode = EM_ASM_INT({ return (('ontouchstart' in window) || navigator.maxTouchPoints > 0) ? 1 : 0; });
 #else
     SetWindowMinSize(960, 540);
+    SetTargetFPS(60);
 #endif
     SetExitKey(KEY_NULL);
-    SetTargetFPS(60);
 
     /* Loading character models takes a moment */
     BeginDrawing();

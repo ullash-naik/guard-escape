@@ -110,18 +110,25 @@
     const bar = document.getElementById('bar');
     const statusEl = document.getElementById('status');
 
-    function syncCanvasResolution() {
+    function getTargetCanvasSize() {
       const vw = Math.max(window.innerWidth, 320);
       const vh = Math.max(window.innerHeight, 240);
-      let cw = vw;
-      let ch = vh;
-      if (vw < 1100) {
-        cw = 1280;
-        ch = Math.max(580, Math.round(1280 * (vh / vw)));
-      }
+      const minW = 1120;
+      const minH = 760;
+      let scale = 1;
+      if (vh < minH) scale = Math.max(scale, minH / vh);
+      if (vw < minW) scale = Math.max(scale, minW / vw);
+      return [Math.round(vw * scale), Math.round(vh * scale)];
+    }
+
+    function syncCanvasResolution() {
+      const [cw, ch] = getTargetCanvasSize();
       if (canvas.width !== cw || canvas.height !== ch) {
         canvas.width = cw;
         canvas.height = ch;
+      }
+      if (window.Module && typeof Module._ge_resize === 'function') {
+        Module._ge_resize(cw, ch);
       }
     }
     syncCanvasResolution();
@@ -145,6 +152,9 @@
 
     var Module = {
       canvas: canvas,
+      onRuntimeInitialized: function() {
+        setTimeout(syncCanvasResolution, 50);
+      },
       setStatus: function(text) {
         if (!text) {
           bar.style.width = '100%';

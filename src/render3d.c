@@ -232,7 +232,11 @@ static Texture2D load_tex(const char *path)
     Texture2D t = LoadTexture(path);
     if (t.id) {
         GenTextureMipmaps(&t);
+#ifdef PLATFORM_WEB
+        SetTextureFilter(t, TEXTURE_FILTER_TRILINEAR);
+#else
         SetTextureFilter(t, TEXTURE_FILTER_ANISOTROPIC_8X);
+#endif
         SetTextureWrap(t, TEXTURE_WRAP_REPEAT);
     }
     return t;
@@ -391,6 +395,15 @@ int renderAssetsMissing;
  * (so a copied exe still works on this computer). */
 static int find_assets_folder(void)
 {
+#ifdef PLATFORM_WEB
+    if (DirectoryExists("/assets/textures")) {
+        ChangeDirectory("/");
+        return 1;
+    }
+    if (DirectoryExists("assets/textures")) {
+        return 1;
+    }
+#endif
     char tries[8][512];
     int n = 0;
     snprintf(tries[n++], 512, "%s", GetApplicationDirectory());
@@ -402,11 +415,17 @@ static int find_assets_folder(void)
 #ifdef PROJECT_DIR
     snprintf(tries[n++], 512, "%s", PROJECT_DIR);
 #endif
-    for (int i = 0; i < n; i++)
-        if (DirectoryExists(TextFormat("%s/assets/textures", tries[i]))) {
+    for (int i = 0; i < n; i++) {
+        size_t len = strlen(tries[i]);
+        while (len > 1 && (tries[i][len - 1] == '/' || tries[i][len - 1] == '\\'))
+            tries[i][--len] = '\0';
+        const char *probe = (strcmp(tries[i], "/") == 0) ? "/assets/textures"
+                                                        : TextFormat("%s/assets/textures", tries[i]);
+        if (DirectoryExists(probe)) {
             ChangeDirectory(tries[i]);
             return 1;
         }
+    }
     return 0;
 }
 
