@@ -16,9 +16,9 @@ fi
 # shellcheck disable=SC1091
 source "$EMSDK_DIR/emsdk_env.sh"
 
-echo "=== 2. Building Raylib 5.0 for WebGL2 (PLATFORM_WEB) ==="
+echo "=== 2. Building Raylib 5.5 for WebGL2 (PLATFORM_WEB) ==="
 if [ ! -d "$RAYLIB_DIR" ]; then
-  git clone --branch 5.0 --depth 1 https://github.com/raysan5/raylib.git "$RAYLIB_DIR"
+  git clone --branch 5.5 --depth 1 https://github.com/raysan5/raylib.git "$RAYLIB_DIR"
 fi
 make -C "$RAYLIB_DIR/src" PLATFORM=PLATFORM_WEB GRAPHICS=GRAPHICS_API_OPENGL_ES3 -j"$(nproc)"
 
@@ -31,7 +31,7 @@ cp "$ROOT_DIR/assets/characters/Soldier.glb" "$ASSETS_STAGE/assets/characters/"
 
 echo "=== 4. Compiling Guard Escape 3D to WebAssembly ==="
 mkdir -p "$OUT_DIR"
-emcc -std=c99 -O2 -Wall -DPLATFORM_WEB \
+emcc -std=gnu99 -O2 -Wall -DPLATFORM_WEB \
   -I"$RAYLIB_DIR/src" \
   "$ROOT_DIR/src/main.c" \
   "$ROOT_DIR/src/render3d.c" \
