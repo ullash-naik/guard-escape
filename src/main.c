@@ -1743,17 +1743,25 @@ static void draw_leaderboard(void)
     DrawText("GLOBAL RANKINGS", cardL_x + 18, cardL_y + 16, 20, C_ACCENT);
     DrawText("Sorted by score via Reverse In-Order Traversal", cardL_x + 18, cardL_y + 40, 13, C_MUTED);
 
+    ScoreEntry top[TOP_N];
+    int n = bst_top(G.board, top, TOP_N);
+
+    if (n > 0) {
+        Rectangle btnClear = { (float)(cardL_x + cardL_w - 96), (float)(cardL_y + 16), 84, 24 };
+        DrawRectangleRounded(btnClear, 0.3f, 4, Fade(C_DANGER, 0.18f));
+        DrawRectangleRoundedLinesEx(btnClear, 0.3f, 4, 1.0f, Fade(C_DANGER, 0.65f));
+        text_center("CLEAR ALL", (int)(btnClear.x + btnClear.width / 2), (int)btnClear.y + 6, 11, C_DANGER);
+    }
+
     /* Table Column Header Pill */
     float hdrY = cardL_y + 62;
     DrawRectangleRounded((Rectangle){ cardL_x + 12, hdrY, cardL_w - 24, 26 }, 0.25f, 4, Fade((Color){ 24, 32, 52, 255 }, 0.90f));
     DrawText("RANK", cardL_x + 20, (int)hdrY + 6, 13, C_MUTED);
-    DrawText("OPERATIVE", cardL_x + 75, (int)hdrY + 6, 13, C_MUTED);
-    DrawText("SCORE", cardL_x + 235, (int)hdrY + 6, 13, C_MUTED);
-    DrawText("LVL", cardL_x + 315, (int)hdrY + 6, 13, C_MUTED);
-    DrawText("MODE", cardL_x + 375, (int)hdrY + 6, 13, C_MUTED);
-
-    ScoreEntry top[TOP_N];
-    int n = bst_top(G.board, top, TOP_N);
+    DrawText("OPERATIVE", cardL_x + 70, (int)hdrY + 6, 13, C_MUTED);
+    DrawText("SCORE", cardL_x + 215, (int)hdrY + 6, 13, C_MUTED);
+    DrawText("LVL", cardL_x + 285, (int)hdrY + 6, 13, C_MUTED);
+    DrawText("MODE", cardL_x + 335, (int)hdrY + 6, 13, C_MUTED);
+    DrawText("DEL", cardL_x + 422, (int)hdrY + 6, 13, C_MUTED);
 
     if (n == 0) {
         DrawText("No operatives logged yet - play to rank!", cardL_x + 24, cardL_y + 110, 16, C_TEXT);
@@ -1777,14 +1785,19 @@ static void draw_leaderboard(void)
         }
 
         DrawText(TextFormat("#%d", i + 1), (int)r.x + 8, (int)r.y + 8, 16, c);
-        DrawText(top[i].name, (int)r.x + 63, (int)r.y + 8, 16, c);
-        DrawText(TextFormat("%d", top[i].score), (int)r.x + 223, (int)r.y + 8, 16, c);
-        DrawText(TextFormat("L%d", top[i].level), (int)r.x + 303, (int)r.y + 8, 16, C_MUTED);
+        DrawText(top[i].name, (int)r.x + 58, (int)r.y + 8, 16, c);
+        DrawText(TextFormat("%d", top[i].score), (int)r.x + 203, (int)r.y + 8, 16, c);
+        DrawText(TextFormat("L%d", top[i].level), (int)r.x + 273, (int)r.y + 8, 16, C_MUTED);
 
         int dIdx = top[i].diff;
         if (dIdx < 0 || dIdx >= DIFF_COUNT) dIdx = DIFF_MEDIUM;
-        DrawRectangleRounded((Rectangle){ r.x + 355, r.y + 6, 60, 22 }, 0.3f, 4, Fade(DIFFS[dIdx].color, 0.20f));
-        DrawText(DIFFS[dIdx].name, (int)r.x + 365, (int)r.y + 9, 13, DIFFS[dIdx].color);
+        DrawRectangleRounded((Rectangle){ r.x + 322, r.y + 6, 60, 22 }, 0.3f, 4, Fade(DIFFS[dIdx].color, 0.20f));
+        DrawText(DIFFS[dIdx].name, (int)r.x + 332, (int)r.y + 9, 13, DIFFS[dIdx].color);
+
+        Rectangle delBtn = { r.x + r.width - 32, r.y + 5, 24, 24 };
+        DrawRectangleRounded(delBtn, 0.3f, 4, Fade(C_DANGER, 0.20f));
+        DrawRectangleRoundedLinesEx(delBtn, 0.3f, 4, 1.0f, Fade(C_DANGER, 0.65f));
+        text_center("X", (int)(delBtn.x + delBtn.width / 2), (int)delBtn.y + 5, 13, C_DANGER);
 
         if (me) {
             float p = 0.5f + 0.5f * sinf(t * 5.0f);
@@ -2063,6 +2076,38 @@ static void update_draw_frame(void)
 
     case ST_LEADERBOARD: {
         G.menuTime += dt;
+        int cardL_x = 45, cardL_y = 85, cardL_w = 480, cardL_h = SCREEN_H - 150;
+        ScoreEntry top[TOP_N];
+        int n = bst_top(G.board, top, TOP_N);
+        if (n > 0) {
+            Rectangle btnClear = { (float)(cardL_x + cardL_w - 96), (float)(cardL_y + 16), 84, 24 };
+            if (ui_clicked(btnClear)) {
+                audio_play_menu_click();
+                bst_free(G.board);
+                G.board = NULL;
+                G.lastNode = NULL;
+                bst_save(G.board, SAVE_FILE);
+                break;
+            }
+            float rowY0 = (float)cardL_y + 96.0f;
+            int deleted = 0;
+            for (int i = 0; i < n; i++) {
+                float ry = rowY0 + i * 38.0f;
+                if (ry + 34.0f > (float)(cardL_y + cardL_h - 10))
+                    break;
+                Rectangle r = { (float)(cardL_x + 12), ry, (float)(cardL_w - 24), 34.0f };
+                Rectangle delBtn = { r.x + r.width - 32.0f, r.y + 5.0f, 24.0f, 24.0f };
+                if (ui_clicked(delBtn)) {
+                    audio_play_menu_click();
+                    if (G.lastNode == top[i].node) G.lastNode = NULL;
+                    G.board = bst_delete_node(G.board, top[i].node);
+                    bst_save(G.board, SAVE_FILE);
+                    deleted = 1;
+                    break;
+                }
+            }
+            if (deleted) break;
+        }
         Rectangle btnPlay = { SCREEN_W - 355.0f, SCREEN_H - 44.0f, 140, 32 };
         Rectangle btnMenu = { SCREEN_W - 195.0f, SCREEN_H - 44.0f, 150, 32 };
         if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) || ui_clicked(btnPlay)) {

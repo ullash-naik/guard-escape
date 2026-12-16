@@ -1314,17 +1314,22 @@ static void draw_pickups(float t)
         float a = t * 70.0f + k->phase * 40.0f;
         draw_shadow((Vector3){ p.x, 0, p.z }, 0.17f);
         if (k->type == PICKUP_DART) {
-            /* ammo box: blue body with silver banding */
+            /* ammo box: blue body with silver banding + blue floor ring */
+            DrawCircle3D((Vector3){ p.x, 0.02f, p.z }, 0.24f + 0.04f * sinf(t * 4.0f + k->phase),
+                         (Vector3){ 1, 0, 0 }, 90.0f, Fade(C_STUN, 0.45f));
             DrawModelEx(plainCube, p, (Vector3){ 0, 1, 0 }, a, (Vector3){ 0.28f, 0.18f, 0.22f }, (Color){ 70, 130, 230, 255 });
             DrawModelEx(plainCube, (Vector3){ p.x, p.y + 0.02f, p.z }, (Vector3){ 0, 1, 0 }, a,
                         (Vector3){ 0.29f, 0.04f, 0.23f }, (Color){ 220, 225, 235, 255 });
         } else {
-            /* flash grenade: olive cylinder with silver cap and pin */
-            DrawModelEx(cylM, p, (Vector3){ 0, 1, 0 }, a, (Vector3){ 0.12f, 0.22f, 0.12f }, (Color){ 90, 150, 80, 255 });
-            DrawModelEx(sphereM, (Vector3){ p.x, p.y + 0.12f, p.z }, (Vector3){ 0, 1, 0 }, 0.0f,
-                        (Vector3){ 0.09f, 0.06f, 0.09f }, (Color){ 220, 225, 235, 255 });
-            DrawModelEx(plainCube, (Vector3){ p.x + 0.05f, p.y + 0.14f, p.z }, (Vector3){ 0, 1, 0 }, a,
-                        (Vector3){ 0.08f, 0.02f, 0.02f }, (Color){ 240, 240, 240, 255 });
+            /* flashbang: bright glowing plasma orb + spinning halo + floor beacon */
+            float pulse = 0.5f + 0.5f * sinf(t * 6.0f + k->phase);
+            DrawCircle3D((Vector3){ p.x, 0.02f, p.z }, 0.26f + 0.06f * pulse,
+                         (Vector3){ 1, 0, 0 }, 90.0f, Fade(C_FLASH, 0.55f));
+            DrawModelEx(plainCube, p, (Vector3){ 0.6f, 1.0f, 0.4f }, a * 1.4f,
+                        (Vector3){ 0.20f, 0.20f, 0.20f }, (Color){ 150, 255, 110, 255 });
+            DrawModelEx(plainCube, p, (Vector3){ -0.4f, 1.0f, 0.6f }, -a * 1.1f,
+                        (Vector3){ 0.24f, 0.06f, 0.24f }, (Color){ 235, 245, 255, 255 });
+            DrawSphere(p, 0.11f + 0.02f * pulse, (Color){ 220, 255, 190, 255 });
         }
     }
 }

@@ -49,7 +49,7 @@ emcc -std=gnu99 -O2 -Wall -DPLATFORM_WEB \
   -s ALLOW_MEMORY_GROWTH=1 \
   -s INITIAL_MEMORY=67108864 \
   -s STACK_SIZE=8388608 \
-  -s EXPORTED_FUNCTIONS="['_main','_ge_resize']" \
+  -s EXPORTED_FUNCTIONS="['_main','_ge_resize','_malloc']" \
   --shell-file "$ROOT_DIR/web/shell.html" \
   --preload-file "$ASSETS_STAGE/assets@/assets" \
   -o "$OUT_DIR/index.html"

@@ -27,6 +27,7 @@ typedef struct {
     int  score;
     int  level;
     int  diff;
+    const ScoreNode *node;
 } ScoreEntry;
 
 /* Inserts a score and returns the (possibly new) root.
@@ -38,7 +39,8 @@ int  bst_top(const ScoreNode *root, ScoreEntry *out, int maxN); /* highest first
 int  bst_count(const ScoreNode *root);
 int  bst_height(const ScoreNode *root);
 int  bst_count_greater(const ScoreNode *root, int score);
-void bst_free(ScoreNode *root);
+ScoreNode *bst_delete_node(ScoreNode *root, const ScoreNode *target);
+void       bst_free(ScoreNode *root);
 
 int        bst_save(const ScoreNode *root, const char *path); /* returns 1 on success */
 ScoreNode *bst_load(const char *path);                         /* NULL if no file */
