@@ -586,6 +586,52 @@ static int ui_clicked(Rectangle r)
     return IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && CheckCollisionPointRec(GetMousePosition(), r);
 }
 
+static int ui_hovered(Rectangle r)
+{
+    return CheckCollisionPointRec(GetMousePosition(), r);
+}
+
+/* Shared clickable HUD / Footer regions for mouse & touchpad */
+typedef enum {
+    ACT_NONE = 0,
+    ACT_MENU,
+    ACT_PAUSE,
+    ACT_CAM,
+    ACT_DART,
+    ACT_FLASH,
+    ACT_COIN,
+    ACT_LOCKER,
+    ACT_BFS_MAP,
+    ACT_WAVE,
+    ACT_AI_MODE,
+    ACT_HELP
+} UiAction;
+
+typedef struct {
+    Rectangle r;
+    UiAction act;
+} ClickRegion;
+
+static ClickRegion g_playClicks[24];
+static int g_playClickCount = 0;
+static int g_anyHover = 0;
+
+static void play_click_reset(void)
+{
+    g_playClickCount = 0;
+}
+
+static void play_click_add(Rectangle r, UiAction act)
+{
+    if (act != ACT_NONE && g_playClickCount < 24) {
+        g_playClicks[g_playClickCount].r = r;
+        g_playClicks[g_playClickCount].act = act;
+        g_playClickCount++;
+    }
+    if (act != ACT_NONE && ui_hovered(r))
+        g_anyHover = 1;
+}
+
 static int is_new_touch(int id)
 {
     for (int i = 0; i < prevTouchCount; i++) {
@@ -1159,13 +1205,20 @@ static void draw_log(void)
     }
 }
 
-static void draw_footer_key(int *curX, int fy, const char *key, const char *action, Color keyColor)
+static void draw_footer_key(int *curX, int fy, const char *key, const char *action, Color keyColor, UiAction act)
 {
     int x = *curX;
+    int kw = MeasureText(key, 15);
+    int aw = MeasureText(action, 15);
+    Rectangle hit = { (float)(x - 4), (float)(fy + 3), (float)(kw + 5 + aw + 8), (float)(FOOTER_H - 6) };
+    play_click_add(hit, act);
+    if (act != ACT_NONE && ui_hovered(hit)) {
+        DrawRectangleRounded(hit, 0.25f, 4, Fade(keyColor, 0.16f));
+    }
     DrawText(key, x, fy + 10, 15, keyColor);
-    x += MeasureText(key, 15) + 5;
+    x += kw + 5;
     DrawText(action, x, fy + 10, 15, (Color){ 230, 236, 248, 255 });
-    x += MeasureText(action, 15) + 11;
+    x += aw + 11;
     DrawText("|", x, fy + 10, 14, (Color){ 65, 75, 105, 255 });
     x += 11;
     *curX = x;
@@ -1179,36 +1232,39 @@ static void draw_footer(void)
 
     int curX = 16;
     if (G.showBfs) {
-        draw_footer_key(&curX, fy, "[M]", "CLOSE BFS MAP", C_ACCENT);
-        draw_footer_key(&curX, fy, "[B]", "Replay Wave", C_STUN);
-        draw_footer_key(&curX, fy, "[X]", G.useAstar ? "AI: A* Min-Heap" : "AI: BFS Queue", G.useAstar ? C_ACCENT : C_GOLD);
-        draw_footer_key(&curX, fy, "[H]", "How to Play", (Color){ 255, 205, 75, 255 });
-        draw_footer_key(&curX, fy, "[ESC]", "Menu / Pause", (Color){ 255, 120, 120, 255 });
+        draw_footer_key(&curX, fy, "[M]", "CLOSE BFS MAP", C_ACCENT, ACT_BFS_MAP);
+        draw_footer_key(&curX, fy, "[B]", "Replay Wave", C_STUN, ACT_WAVE);
+        draw_footer_key(&curX, fy, "[X]", G.useAstar ? "AI: A* Min-Heap" : "AI: BFS Queue", G.useAstar ? C_ACCENT : C_GOLD, ACT_AI_MODE);
+        draw_footer_key(&curX, fy, "[H]", "How to Play", (Color){ 255, 205, 75, 255 }, ACT_HELP);
+        draw_footer_key(&curX, fy, "[ESC]", "Menu / Pause", (Color){ 255, 120, 120, 255 }, ACT_MENU);
     } else {
-        draw_footer_key(&curX, fy, "[M]", "AI BFS MAP", C_ACCENT);
-        draw_footer_key(&curX, fy, "[SHIFT]", "Sprint", C_GOLD);
-        draw_footer_key(&curX, fy, "[Z]", "Dart", C_STUN);
-        draw_footer_key(&curX, fy, "[E]", "Flash", C_FLASH);
-        draw_footer_key(&curX, fy, "[Q]", "Coin", C_GOLD);
-        draw_footer_key(&curX, fy, "[SPACE]", "Locker", (Color){ 60, 235, 140, 255 });
-        draw_footer_key(&curX, fy, "[C]", "Cam", C_ACCENT);
-        draw_footer_key(&curX, fy, "[X]", G.useAstar ? "AI: A*" : "AI: BFS", G.useAstar ? C_ACCENT : (Color){ 180, 195, 225, 255 });
-        draw_footer_key(&curX, fy, "[H]", "How to Play", (Color){ 255, 205, 75, 255 });
-        draw_footer_key(&curX, fy, "[ESC]", "Menu", (Color){ 255, 120, 120, 255 });
+        draw_footer_key(&curX, fy, "[M]", "AI BFS MAP", C_ACCENT, ACT_BFS_MAP);
+        draw_footer_key(&curX, fy, "[SHIFT]", "Sprint", C_GOLD, ACT_NONE);
+        draw_footer_key(&curX, fy, "[Z]", "Dart", C_STUN, ACT_DART);
+        draw_footer_key(&curX, fy, "[E]", "Flash", C_FLASH, ACT_FLASH);
+        draw_footer_key(&curX, fy, "[Q]", "Coin", C_GOLD, ACT_COIN);
+        draw_footer_key(&curX, fy, "[SPACE]", "Locker", (Color){ 60, 235, 140, 255 }, ACT_LOCKER);
+        draw_footer_key(&curX, fy, "[C]", "Cam", C_ACCENT, ACT_CAM);
+        draw_footer_key(&curX, fy, "[X]", G.useAstar ? "AI: A*" : "AI: BFS", G.useAstar ? C_ACCENT : (Color){ 180, 195, 225, 255 }, ACT_AI_MODE);
+        draw_footer_key(&curX, fy, "[H]", "How to Play", (Color){ 255, 205, 75, 255 }, ACT_HELP);
+        draw_footer_key(&curX, fy, "[ESC]", "Menu", (Color){ 255, 120, 120, 255 }, ACT_MENU);
     }
 }
 
 static void draw_hud(void)
 {
+    play_click_reset();
+
     /* Background bar */
     DrawRectangle(0, 0, SCREEN_W, HUD_H, (Color){ 12, 14, 24, 255 });
     DrawRectangle(0, HUD_H - 2, SCREEN_W, 2, (Color){ 45, 65, 105, 255 });
     DrawRectangle(0, HUD_H - 1, SCREEN_W, 1, Fade(C_ACCENT, 0.45f));
 
-    /* 1. Title Badge (Zero overlap with Level!) */
+    /* 1. Title Badge (Click -> Menu) */
     Rectangle titleR = { 10, 8, 150, 44 };
-    DrawRectangleRounded(titleR, 0.28f, 6, (Color){ 20, 26, 42, 255 });
-    DrawRectangleRoundedLinesEx(titleR, 0.28f, 6, 1.2f, Fade(C_ACCENT, 0.75f));
+    play_click_add(titleR, ACT_MENU);
+    DrawRectangleRounded(titleR, 0.28f, 6, ui_hovered(titleR) ? (Color){ 30, 40, 66, 255 } : (Color){ 20, 26, 42, 255 });
+    DrawRectangleRoundedLinesEx(titleR, 0.28f, 6, 1.2f, Fade(C_ACCENT, ui_hovered(titleR) ? 1.0f : 0.75f));
     text_center("GUARD ESCAPE", (int)(titleR.x + titleR.width / 2), (int)titleR.y + 13, 17, C_ACCENT);
 
     /* 2. Level & Score Badge */
@@ -1253,40 +1309,44 @@ static void draw_hud(void)
     for (int i = 0; i < DIFF.lives; i++)
         draw_heart(lx + 10 + i * 22, 30, i < G.lives ? (Color){ 255, 65, 80, 255 } : (Color){ 55, 60, 80, 255 });
 
-    /* 6. Ammo - Stun Darts */
+    /* 6. Ammo - Stun Darts (Click -> Fire Dart) */
     int ax = lx + lw + 8;
     Rectangle dartR = { (float)ax, 8, 108, 44 };
-    DrawRectangleRounded(dartR, 0.28f, 6, (Color){ 20, 26, 42, 255 });
-    DrawRectangleRoundedLinesEx(dartR, 0.28f, 6, 1.0f, Fade(C_STUN, 0.5f));
+    play_click_add(dartR, ACT_DART);
+    DrawRectangleRounded(dartR, 0.28f, 6, ui_hovered(dartR) ? (Color){ 32, 46, 74, 255 } : (Color){ 20, 26, 42, 255 });
+    DrawRectangleRoundedLinesEx(dartR, 0.28f, 6, 1.0f, Fade(C_STUN, ui_hovered(dartR) ? 1.0f : 0.5f));
     DrawRectangle(ax + 10, 20, 9, 20, C_STUN);
     DrawRectangleLines(ax + 10, 20, 9, 20, WHITE);
     DrawText(TextFormat("x%d [Z]", G.darts), ax + 26, 19, 17, C_STUN);
 
-    /* 7. Flash Grenades */
+    /* 7. Flash Grenades (Click -> Throw Flash) */
     int fx = ax + 116;
     Rectangle flashR = { (float)fx, 8, 92, 44 };
-    DrawRectangleRounded(flashR, 0.28f, 6, (Color){ 20, 26, 42, 255 });
-    DrawRectangleRoundedLinesEx(flashR, 0.28f, 6, 1.0f, Fade(C_FLASH, 0.5f));
+    play_click_add(flashR, ACT_FLASH);
+    DrawRectangleRounded(flashR, 0.28f, 6, ui_hovered(flashR) ? (Color){ 30, 50, 42, 255 } : (Color){ 20, 26, 42, 255 });
+    DrawRectangleRoundedLinesEx(flashR, 0.28f, 6, 1.0f, Fade(C_FLASH, ui_hovered(flashR) ? 1.0f : 0.5f));
     DrawCircle(fx + 15, 30, 8, C_FLASH);
     DrawCircleLines(fx + 15, 30, 8, WHITE);
     DrawText(TextFormat("x%d [E]", G.flashes), fx + 28, 19, 17, C_FLASH);
 
-    /* 8. Distraction Coins */
+    /* 8. Distraction Coins (Click -> Toss Coin) */
     int cx = fx + 100;
     Rectangle coinR = { (float)cx, 8, 92, 44 };
-    DrawRectangleRounded(coinR, 0.28f, 6, (Color){ 20, 26, 42, 255 });
-    DrawRectangleRoundedLinesEx(coinR, 0.28f, 6, 1.0f, Fade(C_GOLD, 0.5f));
+    play_click_add(coinR, ACT_COIN);
+    DrawRectangleRounded(coinR, 0.28f, 6, ui_hovered(coinR) ? (Color){ 50, 44, 24, 255 } : (Color){ 20, 26, 42, 255 });
+    DrawRectangleRoundedLinesEx(coinR, 0.28f, 6, 1.0f, Fade(C_GOLD, ui_hovered(coinR) ? 1.0f : 0.5f));
     DrawCircle(cx + 15, 30, 8, C_GOLD);
     DrawCircleLines(cx + 15, 30, 8, WHITE);
     DrawText("$", cx + 12, 23, 11, C_BG);
     DrawText(TextFormat("x%d [Q]", G.coins), cx + 28, 19, 17, C_GOLD);
 
-    /* Right-aligned modules: Time, Camera Mode, Difficulty */
+    /* Right-aligned modules: Time (Click -> Pause), Camera Mode (Click -> Cam), Difficulty */
     int timeW = 112;
     int timeX = SCREEN_W - timeW - 10;
     Rectangle timeR = { (float)timeX, 8, (float)timeW, 44 };
-    DrawRectangleRounded(timeR, 0.28f, 6, (Color){ 20, 26, 42, 255 });
-    DrawRectangleRoundedLinesEx(timeR, 0.28f, 6, 1.0f, Fade(C_ACCENT, 0.55f));
+    play_click_add(timeR, ACT_PAUSE);
+    DrawRectangleRounded(timeR, 0.28f, 6, ui_hovered(timeR) ? (Color){ 30, 40, 66, 255 } : (Color){ 20, 26, 42, 255 });
+    DrawRectangleRoundedLinesEx(timeR, 0.28f, 6, 1.0f, Fade(C_ACCENT, ui_hovered(timeR) ? 1.0f : 0.55f));
     int secs = (int)G.levelTime;
     const char *tm = TextFormat("%02d:%02d", secs / 60, secs % 60);
     DrawText("TIME", timeX + 10, 20, 11, (Color){ 160, 175, 205, 255 });
@@ -1295,8 +1355,9 @@ static void draw_hud(void)
     int camW = 132;
     int camX = timeX - camW - 8;
     Rectangle camR = { (float)camX, 10, (float)camW, 40 };
-    DrawRectangleRounded(camR, 0.28f, 4, (Color){ 20, 26, 42, 255 });
-    DrawRectangleRoundedLinesEx(camR, 0.28f, 4, 1.0f, Fade((Color){ 60, 75, 110, 255 }, 0.6f));
+    play_click_add(camR, ACT_CAM);
+    DrawRectangleRounded(camR, 0.28f, 4, ui_hovered(camR) ? (Color){ 30, 40, 66, 255 } : (Color){ 20, 26, 42, 255 });
+    DrawRectangleRoundedLinesEx(camR, 0.28f, 4, 1.0f, Fade(ui_hovered(camR) ? C_ACCENT : (Color){ 60, 75, 110, 255 }, ui_hovered(camR) ? 0.9f : 0.6f));
     text_center(TextFormat("CAM: %s", CAM_NAMES[G.camMode]), camX + camW / 2, 22, 14, (Color){ 225, 232, 245, 255 });
 
     int diffW = 76;
@@ -1398,12 +1459,16 @@ static void draw_play_scene(void)
     draw_log();
     draw_hud();
 
-    /* Interactive Locker Prompt */
+    /* Interactive Locker Prompt (Clickable) */
     if (G.inLocker) {
+        Rectangle lr = { SCREEN_W / 2.0f - 240.0f, SCREEN_H - 80.0f, 480.0f, 34.0f };
+        play_click_add(lr, ACT_LOCKER);
         text_center("[SPACE] EXIT LOCKER  (HIDDEN FROM GUARDS)", SCREEN_W / 2, SCREEN_H - 72, 22, C_GOLD);
     } else {
         Cell lw; int ld;
         if (render_near_locker(&lw, &ld)) {
+            Rectangle lr = { SCREEN_W / 2.0f - 160.0f, SCREEN_H - 80.0f, 320.0f, 34.0f };
+            play_click_add(lr, ACT_LOCKER);
             text_center("[SPACE] HIDE IN LOCKER", SCREEN_W / 2, SCREEN_H - 72, 22, (Color){ 40, 230, 130, 255 });
         }
     }
@@ -1451,6 +1516,7 @@ static void draw_menu(void)
     text_center("DIFFICULTY   (LEFT / RIGHT  or  1 2 3)", cx, 166, 15, C_MUTED);
     for (int i = 0; i < DIFF_COUNT; i++) {
         Rectangle r = { cx - 240.0f + i * 164, 186, 152, 38 };
+        if (ui_hovered(r)) g_anyHover = 1;
         int sel = i == (int)G.difficulty;
         DrawRectangleRounded(r, 0.3f, 6, sel ? Fade(DIFFS[i].color, 0.92f) : Fade(C_HUD, 0.92f));
         DrawRectangleRoundedLinesEx(r, 0.3f, 6, 1.5f, Fade(DIFFS[i].color, sel ? 1.0f : 0.45f));
@@ -1461,6 +1527,7 @@ static void draw_menu(void)
     /* Map selector */
     text_center("MAP   (UP / DOWN)", cx, 262, 15, C_MUTED);
     Rectangle mr = { cx - 240.0f, 282, 480, 38 };
+    if (ui_hovered(mr)) g_anyHover = 1;
     DrawRectangleRounded(mr, 0.3f, 6, Fade(C_HUD, 0.92f));
     DrawRectangleRoundedLinesEx(mr, 0.3f, 6, 1.5f, Fade(C_ACCENT, 0.6f));
     DrawText("<", (int)mr.x + 16, (int)mr.y + 8, 22, C_ACCENT);
@@ -1474,6 +1541,7 @@ static void draw_menu(void)
     if (cidx < 0 || cidx >= CHAR_PRESET_COUNT) cidx = 0;
     text_center("CHARACTER   (TAB  or  < / >)", cx, 358, 15, C_MUTED);
     Rectangle cr = { cx - 240.0f, 378, 480, 38 };
+    if (ui_hovered(cr)) g_anyHover = 1;
     DrawRectangleRounded(cr, 0.3f, 6, Fade(C_HUD, 0.92f));
     DrawRectangleRoundedLinesEx(cr, 0.3f, 6, 1.5f, Fade(C_GOLD, 0.6f));
     DrawText("<", (int)cr.x + 16, (int)cr.y + 8, 22, C_GOLD);
@@ -1496,6 +1564,7 @@ static void draw_menu(void)
         int count = (int)(sizeof(items) / sizeof(items[0]));
         for (int i = 0; i < count; i++) {
             Rectangle r = { cx - 220.0f, 452.0f + i * 40, 440, 34 };
+            if (ui_hovered(r)) g_anyHover = 1;
             DrawRectangleRounded(r, 0.3f, 6, i == 0 ? Fade(C_ACCENT, 0.92f) : (i == 1 ? Fade((Color){ 32, 44, 72, 255 }, 0.92f) : Fade(C_HUD, 0.92f)));
             DrawRectangleRoundedLinesEx(r, 0.3f, 6, 1.5f, i == 0 ? C_ACCENT : (i == 1 ? Fade(C_GOLD, 0.65f) : Fade(C_ACCENT, 0.35f)));
             text_center(items[i], cx, (int)r.y + 8, 18, i == 0 ? C_BG : (i == 1 ? C_GOLD : C_TEXT));
@@ -1513,6 +1582,7 @@ static void draw_menu(void)
         int count = (int)(sizeof(items) / sizeof(items[0]));
         for (int i = 0; i < count; i++) {
             Rectangle r = { cx - 180.0f, 454.0f + i * 44, 360, 38 };
+            if (ui_hovered(r)) g_anyHover = 1;
             DrawRectangleRounded(r, 0.3f, 6, i == 0 ? Fade(C_ACCENT, 0.92f) : Fade(C_HUD, 0.92f));
             if (i != 0)
                 DrawRectangleRoundedLinesEx(r, 0.3f, 6, 1.5f, Fade(C_ACCENT, 0.35f));
@@ -1530,6 +1600,7 @@ static void draw_menu(void)
     text_center("Arrays  |  Stack  |  Circular Queue  |  Binary Min-Heap (A*)  |  BFS  |  BST", cx, SCREEN_H - 46, 16, C_MUTED);
 
     Rectangle muteBtn = { SCREEN_W - 156.0f, 20.0f, 134.0f, 34.0f };
+    if (ui_hovered(muteBtn)) g_anyHover = 1;
     int muted = audio_is_music_muted();
     Color mc = muted ? C_PATROL : C_ACCENT;
     DrawRectangleRounded(muteBtn, 0.35f, 6, Fade(C_HUD, 0.90f));
@@ -1916,6 +1987,7 @@ static void update_draw_frame(void)
         G.menuTime += dt;
         int cx = SCREEN_W / 2;
         Rectangle muteBtn = { SCREEN_W - 156.0f, 20.0f, 134.0f, 34.0f };
+    if (ui_hovered(muteBtn)) g_anyHover = 1;
         if (IsKeyPressed(KEY_M) || ui_clicked(muteBtn)) {
             audio_toggle_music_mute();
             audio_play_menu_click();
@@ -2025,18 +2097,33 @@ static void update_draw_frame(void)
         }
         break;
 
-    case ST_PLAY:
+    case ST_PLAY: {
         update_touch_controls(dt);
-        if (IsKeyPressed(KEY_ESCAPE) || TI.menuPressed) {
+        UiAction clickedAct = ACT_NONE;
+        if (!G.paused && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+            Vector2 mp = GetMousePosition();
+            for (int i = 0; i < g_playClickCount; i++) {
+                if (CheckCollisionPointRec(mp, g_playClicks[i].r)) {
+                    clickedAct = g_playClicks[i].act;
+                    break;
+                }
+            }
+        }
+        if (clickedAct == ACT_DART)   TI.dartPressed = 1;
+        if (clickedAct == ACT_FLASH)  TI.flashPressed = 1;
+        if (clickedAct == ACT_COIN)   TI.coinPressed = 1;
+        if (clickedAct == ACT_LOCKER) TI.hidePressed = 1;
+
+        if (IsKeyPressed(KEY_ESCAPE) || TI.menuPressed || clickedAct == ACT_MENU) {
             audio_play_menu_click();
             G.paused = 1;
             G.state = ST_MENU;
             G.menuTime = 0.0f;
             break;
         }
-        if (IsKeyPressed(KEY_P) || TI.pausePressed || (G.paused && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)))
+        if (IsKeyPressed(KEY_P) || TI.pausePressed || clickedAct == ACT_PAUSE || (G.paused && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)))
             G.paused = !G.paused;
-        if (IsKeyPressed(KEY_V) || IsKeyPressed(KEY_M) || TI.bfsPressed) {
+        if (IsKeyPressed(KEY_V) || IsKeyPressed(KEY_M) || TI.bfsPressed || clickedAct == ACT_BFS_MAP) {
             G.showBfs = !G.showBfs;
             audio_play_menu_click();
             if (G.showBfs)
@@ -2044,15 +2131,15 @@ static void update_draw_frame(void)
             else
                 log_push(&G.log, "AI Map: Standard 3D view restored.");
         }
-        if (IsKeyPressed(KEY_H) || TI.helpPressed) {
+        if (IsKeyPressed(KEY_H) || TI.helpPressed || clickedAct == ACT_HELP) {
             audio_play_menu_click();
             G.paused = 1;
             G.state = ST_HELP;
             break;
         }
         if (IsKeyPressed(KEY_F)) G.fog = !G.fog;
-        if (IsKeyPressed(KEY_C) || TI.camPressed) G.camMode = (G.camMode + 1) % CAM_COUNT;
-        if (IsKeyPressed(KEY_X) || TI.aiPressed) {
+        if (IsKeyPressed(KEY_C) || TI.camPressed || clickedAct == ACT_CAM) G.camMode = (G.camMode + 1) % CAM_COUNT;
+        if (IsKeyPressed(KEY_X) || TI.aiPressed || clickedAct == ACT_AI_MODE) {
             G.useAstar = !G.useAstar;
             audio_play_menu_click();
             if (G.useAstar)
@@ -2060,7 +2147,7 @@ static void update_draw_frame(void)
             else
                 log_push(&G.log, "AI Pathfinder: Classic BFS with Circular Queue");
         }
-        if ((IsKeyPressed(KEY_B) || TI.wavePressed) && !G.waveActive) {
+        if ((IsKeyPressed(KEY_B) || TI.wavePressed || clickedAct == ACT_WAVE) && !G.waveActive) {
             G.waveActive = 1;
             G.waveTime = 0.0f;
             log_push(&G.log, "BFS replay: the queue explores outward from you");
@@ -2084,6 +2171,7 @@ static void update_draw_frame(void)
         }
         render_update_camera(dt);
         break;
+    }
 
     case ST_CAUGHT:
         log_update(&G.log, dt);
@@ -2207,6 +2295,7 @@ static void update_draw_frame(void)
     }
     }
 
+    g_anyHover = 0;
     BeginDrawing();
     ClearBackground(C_BG);
     switch (G.state) {
@@ -2264,6 +2353,7 @@ static void update_draw_frame(void)
     }
     }
     EndDrawing();
+    SetMouseCursor(g_anyHover ? MOUSE_CURSOR_POINTING_HAND : MOUSE_CURSOR_DEFAULT);
 }
 
 int main(void)
@@ -2284,6 +2374,7 @@ int main(void)
     SetExitKey(KEY_NULL);
 
     /* Loading character models takes a moment */
+    g_anyHover = 0;
     BeginDrawing();
     ClearBackground(C_BG);
     text_center("GUARD ESCAPE", SCREEN_W / 2, SCREEN_H / 2 - 70, 64, C_ACCENT);
