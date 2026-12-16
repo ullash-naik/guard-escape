@@ -7,6 +7,8 @@
 void audio_init(void);
 void audio_update(float dt);
 void audio_shutdown(void);
+void audio_toggle_music_mute(void);
+int  audio_is_music_muted(void);
 
 /* Sound effect triggers */
 void audio_play_footstep(void);

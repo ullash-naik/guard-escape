@@ -46,6 +46,7 @@ static Sound sndFlash;
 static Sound sndPickup;
 
 static int audioReady = 0;
+static int menuMusicMuted = 0;
 static float stepTimer = 0.0f;
 static int stepIndex = 0;
 static float heartTimer = 0.0f;
@@ -811,6 +812,21 @@ void audio_play_pickup(void)
     PlaySound(sndPickup);
 }
 
+void audio_toggle_music_mute(void)
+{
+    menuMusicMuted = !menuMusicMuted;
+    if (menuMusicMuted && audioReady) {
+        menuMusicFade = 0.0f;
+        if (IsSoundPlaying(sndMenuMusic))
+            StopSound(sndMenuMusic);
+    }
+}
+
+int audio_is_music_muted(void)
+{
+    return menuMusicMuted;
+}
+
 void audio_update(float dt)
 {
     if (!audioReady)
@@ -819,14 +835,19 @@ void audio_update(float dt)
     /* 1. Homescreen ambient soothing music */
     int isMenu = (G.state == ST_MENU || G.state == ST_HELP || G.state == ST_LEADERBOARD);
     if (isMenu) {
-        if (menuMusicFade < 1.0f)
-            menuMusicFade += dt * 2.0f;
-        if (menuMusicFade > 1.0f)
-            menuMusicFade = 1.0f;
+        if (menuMusicMuted) {
+            if (IsSoundPlaying(sndMenuMusic))
+                StopSound(sndMenuMusic);
+        } else {
+            if (menuMusicFade < 1.0f)
+                menuMusicFade += dt * 2.0f;
+            if (menuMusicFade > 1.0f)
+                menuMusicFade = 1.0f;
 
-        SetSoundVolume(sndMenuMusic, 0.38f * menuMusicFade);
-        if (!IsSoundPlaying(sndMenuMusic))
-            PlaySound(sndMenuMusic);
+            SetSoundVolume(sndMenuMusic, 0.38f * menuMusicFade);
+            if (!IsSoundPlaying(sndMenuMusic))
+                PlaySound(sndMenuMusic);
+        }
 
         /* Stop any danger sound */
         if (IsSoundPlaying(sndDangerDrone))

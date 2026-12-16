@@ -577,6 +577,9 @@ typedef struct {
 static TouchInput TI;
 static int prevTouchIds[10];
 static int prevTouchCount = 0;
+static int joyTouchId = -1;
+static Vector2 joyOrigin = { 0 };
+static float btnTapCooldown = 0.0f;
 
 static int ui_clicked(Rectangle r)
 {
@@ -593,26 +596,26 @@ static int is_new_touch(int id)
 
 static Vector2 touch_joy_center(float *outRadius)
 {
-    float r = fminf(64.0f, SCREEN_H * 0.14f);
+    float r = fminf(70.0f, SCREEN_H * 0.145f);
     if (outRadius) *outRadius = r;
-    return (Vector2){ 26.0f + r, SCREEN_H - FOOTER_H - 22.0f - r };
+    return (Vector2){ 52.0f + r, SCREEN_H - FOOTER_H - 36.0f - r };
 }
 
 static void touch_action_layout(Vector2 *cHide, Vector2 *cDart, Vector2 *cFlash, Vector2 *cCoin, float *outR)
 {
-    float r = fminf(34.0f, SCREEN_H * 0.075f);
+    float r = fminf(44.0f, SCREEN_H * 0.092f);
     if (outR) *outR = r;
-    float bx = SCREEN_W - 26.0f - r;
-    float by = SCREEN_H - FOOTER_H - 22.0f - r;
-    *cHide  = (Vector2){ bx, by - r * 2.4f };
+    float bx = SCREEN_W - 44.0f - r;
+    float by = SCREEN_H - FOOTER_H - 34.0f - r;
+    *cHide  = (Vector2){ bx, by - r * 2.45f };
     *cDart  = (Vector2){ bx - r * 2.45f, by };
-    *cFlash = (Vector2){ bx - r * 2.45f, by - r * 2.4f };
+    *cFlash = (Vector2){ bx - r * 2.45f, by - r * 2.45f };
     *cCoin  = (Vector2){ bx, by };
 }
 
 static void touch_top_pills(Rectangle pills[7])
 {
-    float w = 54.0f, h = 28.0f, gap = 6.0f;
+    float w = 58.0f, h = 30.0f, gap = 7.0f;
     float x = 14.0f, y = HUD_H + 10.0f;
     for (int i = 0; i < 7; i++) {
         pills[i] = (Rectangle){ x + i * (w + gap), y, w, h };
@@ -632,66 +635,91 @@ static void update_touch_controls(float dt)
     TI.joyActive = 0;
     TI.joyKnob = (Vector2){ 0, 0 };
     if (TI.turnCooldown > 0.0f) TI.turnCooldown -= dt;
+    if (btnTapCooldown > 0.0f) btnTapCooldown -= dt;
 
     if (!g_touchMode) {
         prevTouchCount = 0;
+        joyTouchId = -1;
         return;
     }
 
     float jr;
-    Vector2 jc = touch_joy_center(&jr);
+    touch_joy_center(&jr);
     Vector2 cHide, cDart, cFlash, cCoin;
     float ar;
     touch_action_layout(&cHide, &cDart, &cFlash, &cCoin, &ar);
     Rectangle pills[7];
     touch_top_pills(pills);
 
-    int npts = tc > 0 ? (tc > 10 ? 10 : tc) : (IsMouseButtonDown(MOUSE_BUTTON_LEFT) ? 1 : 0);
+    int mouseClickFallback = (tc == 0 && IsMouseButtonPressed(MOUSE_BUTTON_LEFT));
+    int npts = tc > 0 ? (tc > 10 ? 10 : tc) : ((IsMouseButtonDown(MOUSE_BUTTON_LEFT) || mouseClickFallback) ? 1 : 0);
+    int joyHeld = 0;
+
     for (int i = 0; i < npts; i++) {
         Vector2 p = tc > 0 ? GetTouchPosition(i) : GetMousePosition();
         int id = tc > 0 ? GetTouchPointId(i) : 0;
         int justPressed = tc > 0 ? is_new_touch(id) : IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
 
-        if (justPressed) {
-            if (CheckCollisionPointCircle(p, cHide, ar + 10.0f))  { TI.hidePressed = 1;  continue; }
-            if (CheckCollisionPointCircle(p, cDart, ar + 10.0f))  { TI.dartPressed = 1;  continue; }
-            if (CheckCollisionPointCircle(p, cFlash, ar + 10.0f)) { TI.flashPressed = 1; continue; }
-            if (CheckCollisionPointCircle(p, cCoin, ar + 10.0f))  { TI.coinPressed = 1;  continue; }
-            if (CheckCollisionPointRec(p, pills[0])) { TI.camPressed = 1;   continue; }
-            if (CheckCollisionPointRec(p, pills[1])) { TI.aiPressed = 1;    continue; }
-            if (CheckCollisionPointRec(p, pills[2])) { TI.bfsPressed = 1;   continue; }
-            if (CheckCollisionPointRec(p, pills[3])) { TI.wavePressed = 1;  continue; }
-            if (CheckCollisionPointRec(p, pills[4])) { TI.pausePressed = 1; continue; }
-            if (CheckCollisionPointRec(p, pills[5])) { TI.helpPressed = 1;  continue; }
-            if (CheckCollisionPointRec(p, pills[6])) { TI.menuPressed = 1;  continue; }
+        if (justPressed && btnTapCooldown <= 0.0f) {
+            int hitBtn = 1;
+            if (CheckCollisionPointCircle(p, cHide, ar + 16.0f))       TI.hidePressed = 1;
+            else if (CheckCollisionPointCircle(p, cDart, ar + 16.0f))  TI.dartPressed = 1;
+            else if (CheckCollisionPointCircle(p, cFlash, ar + 16.0f)) TI.flashPressed = 1;
+            else if (CheckCollisionPointCircle(p, cCoin, ar + 16.0f))  TI.coinPressed = 1;
+            else if (CheckCollisionPointRec(p, pills[0])) TI.camPressed = 1;
+            else if (CheckCollisionPointRec(p, pills[1])) TI.aiPressed = 1;
+            else if (CheckCollisionPointRec(p, pills[2])) TI.bfsPressed = 1;
+            else if (CheckCollisionPointRec(p, pills[3])) TI.wavePressed = 1;
+            else if (CheckCollisionPointRec(p, pills[4])) TI.pausePressed = 1;
+            else if (CheckCollisionPointRec(p, pills[5])) TI.helpPressed = 1;
+            else if (CheckCollisionPointRec(p, pills[6])) TI.menuPressed = 1;
+            else hitBtn = 0;
+            if (hitBtn) {
+                btnTapCooldown = 0.08f;
+                continue;
+            }
         }
 
-        float dx = p.x - jc.x, dy = p.y - jc.y;
-        float dist = sqrtf(dx * dx + dy * dy);
-        if (dist <= jr * 2.3f && p.x < SCREEN_W * 0.45f) {
+        if (joyTouchId < 0 && justPressed && p.x < SCREEN_W * 0.44f && p.y > HUD_H + 46.0f) {
+            joyTouchId = id;
+            joyOrigin = p;
+            if (joyOrigin.x < jr + 14.0f) joyOrigin.x = jr + 14.0f;
+            if (joyOrigin.x > SCREEN_W * 0.36f) joyOrigin.x = SCREEN_W * 0.36f;
+            if (joyOrigin.y < HUD_H + 54.0f + jr) joyOrigin.y = HUD_H + 54.0f + jr;
+            if (joyOrigin.y > SCREEN_H - FOOTER_H - jr - 14.0f) joyOrigin.y = SCREEN_H - FOOTER_H - jr - 14.0f;
+        }
+
+        if (id == joyTouchId) {
+            joyHeld = 1;
             TI.joyActive = 1;
+            float dx = p.x - joyOrigin.x, dy = p.y - joyOrigin.y;
+            float dist = sqrtf(dx * dx + dy * dy);
             float clampD = dist > jr ? jr : dist;
-            if (dist > 1.0f) {
+            if (dist > 1.0f)
                 TI.joyKnob = (Vector2){ dx / dist * clampD, dy / dist * clampD };
-            }
-            if (dist > 14.0f) {
+            if (dist > 10.0f) {
                 if (CAM_IS_INSIDE(G.camMode)) {
-                    if (dy < -14.0f) TI.up = 1;
-                    else if (dy > 20.0f) TI.down = 1;
-                    if (TI.turnCooldown <= 0.0f) {
-                        if (dx < -22.0f) { TI.turnLeft = 1; TI.turnCooldown = 0.22f; }
-                        else if (dx > 22.0f) { TI.turnRight = 1; TI.turnCooldown = 0.22f; }
+                    float adx = fabsf(dx), ady = fabsf(dy);
+                    if (ady >= adx * 0.85f) {
+                        if (dy < -10.0f) TI.up = 1;
+                        else if (dy > 10.0f) TI.down = 1;
+                    } else if (adx > ady * 1.25f && TI.turnCooldown <= 0.0f) {
+                        if (dx < -16.0f) { TI.turnLeft = 1; TI.turnCooldown = 0.25f; }
+                        else if (dx > 16.0f) { TI.turnRight = 1; TI.turnCooldown = 0.25f; }
                     }
                 } else {
-                    if (dy < -14.0f) TI.up = 1;
-                    if (dy > 14.0f)  TI.down = 1;
-                    if (dx < -14.0f) TI.left = 1;
-                    if (dx > 14.0f)  TI.right = 1;
+                    if (dy < -10.0f) TI.up = 1;
+                    if (dy > 10.0f)  TI.down = 1;
+                    if (dx < -10.0f) TI.left = 1;
+                    if (dx > 10.0f)  TI.right = 1;
                 }
-                if (dist > jr * 0.72f) TI.sprint = 1;
+                if (dist > jr * 0.88f) TI.sprint = 1;
             }
         }
     }
+
+    if (!joyHeld)
+        joyTouchId = -1;
 
     prevTouchCount = tc > 10 ? 10 : tc;
     for (int i = 0; i < prevTouchCount; i++) {
@@ -703,8 +731,8 @@ static void draw_touch_btn(Vector2 c, float r, const char *label, const char *su
 {
     DrawCircleV(c, r, Fade(active ? col : (Color){ 18, 22, 36, 255 }, active ? 0.45f : 0.72f));
     DrawCircleLines((int)c.x, (int)c.y, r, Fade(col, active ? 1.0f : 0.75f));
-    text_center(label, (int)c.x, (int)c.y - (sub ? 12 : 7), 14, col);
-    if (sub) text_center(sub, (int)c.x, (int)c.y + 4, 13, WHITE);
+    text_center(label, (int)c.x, (int)c.y - (sub ? 13 : 8), 15, col);
+    if (sub) text_center(sub, (int)c.x, (int)c.y + 4, 14, WHITE);
 }
 
 static void draw_touch_controls(void)
@@ -712,13 +740,14 @@ static void draw_touch_controls(void)
     if (!g_touchMode || G.paused) return;
 
     float jr;
-    Vector2 jc = touch_joy_center(&jr);
+    Vector2 jc = TI.joyActive ? joyOrigin : touch_joy_center(&jr);
+    if (TI.joyActive) touch_joy_center(&jr);
     DrawCircleV(jc, jr, Fade((Color){ 16, 20, 32, 255 }, 0.52f));
     DrawCircleLines((int)jc.x, (int)jc.y, jr, Fade(C_ACCENT, 0.55f));
     Vector2 knob = { jc.x + TI.joyKnob.x, jc.y + TI.joyKnob.y };
-    DrawCircleV(knob, jr * 0.40f, Fade(TI.sprint ? C_GOLD : C_ACCENT, TI.joyActive ? 0.75f : 0.45f));
+    DrawCircleV(knob, jr * 0.40f, Fade(TI.sprint ? C_GOLD : C_ACCENT, TI.joyActive ? 0.78f : 0.45f));
     if (!TI.joyActive) {
-        text_center("MOVE", (int)jc.x, (int)(jc.y - jr + 8), 11, Fade(C_TEXT, 0.55f));
+        text_center("MOVE", (int)jc.x, (int)(jc.y - jr + 8), 12, Fade(C_TEXT, 0.55f));
     }
 
     Vector2 cHide, cDart, cFlash, cCoin;
@@ -1469,6 +1498,13 @@ static void draw_menu(void)
         text_center(w2, cx, 48, 18, WHITE);
     }
     text_center("Arrays  |  Stack  |  Circular Queue  |  Binary Min-Heap (A*)  |  BFS  |  BST", cx, SCREEN_H - 46, 16, C_MUTED);
+
+    Rectangle muteBtn = { SCREEN_W - 156.0f, 20.0f, 134.0f, 34.0f };
+    int muted = audio_is_music_muted();
+    Color mc = muted ? C_PATROL : C_ACCENT;
+    DrawRectangleRounded(muteBtn, 0.35f, 6, Fade(C_HUD, 0.90f));
+    DrawRectangleRoundedLinesEx(muteBtn, 0.35f, 6, 1.5f, Fade(mc, 0.75f));
+    text_center(muted ? "[M] MUSIC: OFF" : "[M] MUSIC: ON", (int)(muteBtn.x + muteBtn.width / 2), (int)muteBtn.y + 9, 14, mc);
 }
 
 static void draw_help_key_entry(int x, int *y, const char *key, const char *title, const char *desc, Color keyCol)
@@ -1849,6 +1885,11 @@ static void update_draw_frame(void)
     case ST_MENU: {
         G.menuTime += dt;
         int cx = SCREEN_W / 2;
+        Rectangle muteBtn = { SCREEN_W - 156.0f, 20.0f, 134.0f, 34.0f };
+        if (IsKeyPressed(KEY_M) || ui_clicked(muteBtn)) {
+            audio_toggle_music_mute();
+            audio_play_menu_click();
+        }
         int left = IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A);
         int right = IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D);
         if (left || right) {
